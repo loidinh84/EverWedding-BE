@@ -46,7 +46,8 @@ app.use((err, req, res, next) => {
 
   const statusCode = err.statusCode || 500;
   return res.status(statusCode).json({
-    status: err.status || (String(statusCode).startsWith("4") ? "fail" : "error"),
+    status:
+      err.status || (String(statusCode).startsWith("4") ? "fail" : "error"),
     message: err.message || "Internal Server Error",
   });
 });
