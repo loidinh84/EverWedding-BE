@@ -17,4 +17,8 @@ router.get("/:id/members", weddingController.getMembers);
 router.post("/:id/members", weddingController.addMember);
 router.delete("/:id/members/:userId", weddingController.removeMember);
 
+router.get("/:id/features", weddingController.getFeatures);
+router.patch("/:id/features/:section", weddingController.updateFeatureSection);
+router.put("/:id/features/:section", weddingController.updateFeatureSection);
+
 export default router;

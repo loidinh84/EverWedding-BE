@@ -4,6 +4,7 @@ import { ZodError } from "zod";
 import prisma from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
 import weddingRoutes from "./routes/weddingRoutes.js";
+import uploadRoutes from "./routes/uploadRoutes.js";
 
 const app = express();
 
@@ -12,6 +13,7 @@ app.use(express.json());
 
 app.use("/api/auth", authRoutes);
 app.use("/api/weddings", weddingRoutes);
+app.use("/api/uploads", uploadRoutes);
 
 app.get("/api/health", async (req, res) => {
   try {
@@ -43,6 +45,17 @@ app.use((err, req, res, next) => {
       status: "fail",
       message: firstMessage,
       errors: err.issues,
+    });
+  }
+
+  if (err.name === "MulterError") {
+    const message =
+      err.code === "LIMIT_FILE_SIZE"
+        ? "Kích thước file ảnh vượt quá giới hạn 5MB!"
+        : err.message || "Lỗi tải file lên!";
+    return res.status(400).json({
+      status: "fail",
+      message,
     });
   }
 
