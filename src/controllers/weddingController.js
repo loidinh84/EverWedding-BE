@@ -1,4 +1,5 @@
 import weddingService from "../services/weddingService.js";
+import weddingFeatureService from "../services/weddingFeatureService.js";
 
 const weddingController = {
   async createWedding(req, res, next) {
@@ -107,6 +108,36 @@ const weddingController = {
       res.status(200).json({
         status: "success",
         message: "Đã gỡ quyền cộng tác viên",
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async getFeatures(req, res, next) {
+    try {
+      const data = await weddingFeatureService.getFeatures(
+        req.params.id,
+        req.user
+      );
+      res.status(200).json({ status: "success", data });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async updateFeatureSection(req, res, next) {
+    try {
+      const data = await weddingFeatureService.updateFeatureSection(
+        req.params.id,
+        req.params.section,
+        req.body,
+        req.user
+      );
+      res.status(200).json({
+        status: "success",
+        message: "Đã lưu cấu hình lên hệ thống",
+        data,
       });
     } catch (err) {
       next(err);
