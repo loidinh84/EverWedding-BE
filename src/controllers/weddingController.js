@@ -1,5 +1,9 @@
 import weddingService from "../services/weddingService.js";
 import weddingFeatureService from "../services/weddingFeatureService.js";
+import {
+  getPublicWeddingSite as getPublicWeddingSiteService,
+  verifyPublicSitePassword as verifyPublicSitePasswordService,
+} from "../services/publicWeddingService.js";
 
 const weddingController = {
   async createWedding(req, res, next) {
@@ -137,6 +141,33 @@ const weddingController = {
       res.status(200).json({
         status: "success",
         message: "Đã lưu cấu hình lên hệ thống",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async getPublicWeddingSite(req, res, next) {
+    try {
+      const data = await getPublicWeddingSiteService(req.params.slug);
+      res.status(200).json({
+        status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async verifyPublicSitePassword(req, res, next) {
+    try {
+      const data = await verifyPublicSitePasswordService(
+        req.params.slug,
+        req.body?.password
+      );
+      res.status(200).json({
+        status: "success",
         data,
       });
     } catch (err) {
