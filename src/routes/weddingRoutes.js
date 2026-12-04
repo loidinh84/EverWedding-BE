@@ -4,6 +4,12 @@ import { authenticate } from "../middlewares/authMiddleware.js";
 
 const router = Router();
 
+router.get("/public/site/:slug", weddingController.getPublicWeddingSite);
+router.post(
+  "/public/site/:slug/verify-password",
+  weddingController.verifyPublicSitePassword
+);
+
 router.use(authenticate);
 
 router.get("/", weddingController.getWeddings);
