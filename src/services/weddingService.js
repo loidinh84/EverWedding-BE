@@ -21,6 +21,27 @@ const assertOwnership = (wedding, user) => {
   }
 };
 
+const assertMemberAccess = async (wedding, user, { requireWrite = false } = {}) => {
+  if (user?.role === "admin" || wedding.owner_id === user?.id) return;
+  const member = await prisma.wedding_members.findUnique({
+    where: {
+      wedding_id_user_id: {
+        wedding_id: wedding.id,
+        user_id: user?.id,
+      },
+    },
+  });
+  if (!member) {
+    throw new AppError("Bạn không có quyền truy cập hồ sơ đám cưới này", 403);
+  }
+  if (requireWrite && member.member_role === "viewer") {
+    throw new AppError(
+      "Tài khoản cộng tác viên chỉ có quyền xem, không thể chỉnh sửa hồ sơ này",
+      403
+    );
+  }
+};
+
 const normalizeWriteData = (payload = {}) => {
   const data = {};
 
@@ -90,9 +111,10 @@ const weddingService = {
   },
 
   async getWeddings(query, user) {
-    const ownerId = user?.role === "admin" ? query.ownerId : user.id;
+    const isAdmin = user?.role === "admin";
     return weddingRepository.findAll({
-      ownerId,
+      ownerId: isAdmin ? query.ownerId : undefined,
+      memberUserId: isAdmin ? undefined : user.id,
       status: query.status,
       search: query.search,
       fromDate: query.fromDate,
@@ -104,13 +126,13 @@ const weddingService = {
 
   async getWeddingById(id, user) {
     const wedding = await weddingRepository.findByIdOrThrow(id);
-    assertOwnership(wedding, user);
+    await assertMemberAccess(wedding, user, { requireWrite: false });
     return wedding;
   },
 
   async updateWedding(id, payload, user) {
     const existing = await weddingRepository.findByIdOrThrow(id);
-    assertOwnership(existing, user);
+    await assertMemberAccess(existing, user, { requireWrite: true });
 
     const data = normalizeWriteData(payload);
     if (Object.keys(data).length === 0) {
@@ -135,7 +157,7 @@ const weddingService = {
 
   async getMembers(weddingId, user) {
     const wedding = await weddingRepository.findByIdOrThrow(weddingId);
-    assertOwnership(wedding, user);
+    await assertMemberAccess(wedding, user, { requireWrite: false });
 
     const [owner, members] = await Promise.all([
       prisma.user.findUnique({

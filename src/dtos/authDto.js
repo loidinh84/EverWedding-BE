@@ -4,7 +4,6 @@ export const registerSchema = z.object({
   email: z.string().email("Email không đúng định dạng!"),
   password: z.string().min(6, "Mật khẩu quá yếu, vui lòng đặt lại!"),
   full_name: z.string().min(2, "Họ và tên không được để trống!"),
-  role: z.enum(["couple", "admin"]).optional().default("couple"),
 });
 
 export const loginSchema = z.object({

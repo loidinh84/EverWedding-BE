@@ -10,35 +10,55 @@ const assertValidUuid = (id, label = "ID đám cưới") => {
   }
 };
 
-const buildWhereClause = ({ ownerId, status, search, fromDate, toDate } = {}) => {
-  const where = {};
+const buildWhereClause = ({
+  ownerId,
+  memberUserId,
+  status,
+  search,
+  fromDate,
+  toDate,
+} = {}) => {
+  const andConditions = [];
 
-  if (ownerId) {
+  if (memberUserId) {
+    assertValidUuid(memberUserId, "user_id");
+    andConditions.push({
+      OR: [
+        { owner_id: memberUserId },
+        { wedding_members: { some: { user_id: memberUserId } } },
+      ],
+    });
+  } else if (ownerId) {
     assertValidUuid(ownerId, "owner_id");
-    where.owner_id = ownerId;
+    andConditions.push({ owner_id: ownerId });
   }
 
   if (status) {
-    where.status = status;
+    andConditions.push({ status });
   }
 
   if (fromDate || toDate) {
-    where.wedding_date = {};
-    if (fromDate) where.wedding_date.gte = new Date(fromDate);
-    if (toDate) where.wedding_date.lte = new Date(toDate);
+    const dateRange = {};
+    if (fromDate) dateRange.gte = new Date(fromDate);
+    if (toDate) dateRange.lte = new Date(toDate);
+    andConditions.push({ wedding_date: dateRange });
   }
 
   if (search?.trim()) {
     const keyword = search.trim();
-    where.OR = [
-      { title: { contains: keyword, mode: "insensitive" } },
-      { groom_name: { contains: keyword, mode: "insensitive" } },
-      { bride_name: { contains: keyword, mode: "insensitive" } },
-      { venue_name: { contains: keyword, mode: "insensitive" } },
-    ];
+    andConditions.push({
+      OR: [
+        { title: { contains: keyword, mode: "insensitive" } },
+        { groom_name: { contains: keyword, mode: "insensitive" } },
+        { bride_name: { contains: keyword, mode: "insensitive" } },
+        { venue_name: { contains: keyword, mode: "insensitive" } },
+      ],
+    });
   }
 
-  return where;
+  if (andConditions.length === 0) return {};
+  if (andConditions.length === 1) return andConditions[0];
+  return { AND: andConditions };
 };
 
 const weddingRepository = {
@@ -48,6 +68,7 @@ const weddingRepository = {
 
   async findAll({
     ownerId,
+    memberUserId,
     status,
     search,
     fromDate,
@@ -60,7 +81,14 @@ const weddingRepository = {
     const safeLimit = Math.min(100, Math.max(1, Number(limit) || 10));
     const skip = (safePage - 1) * safeLimit;
 
-    const where = buildWhereClause({ ownerId, status, search, fromDate, toDate });
+    const where = buildWhereClause({
+      ownerId,
+      memberUserId,
+      status,
+      search,
+      fromDate,
+      toDate,
+    });
 
     const [items, total] = await Promise.all([
       prisma.weddings.findMany({
