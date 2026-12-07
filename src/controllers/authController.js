@@ -63,7 +63,6 @@ const authController = {
       res.status(200).json({
         status: "success",
         message: result.message,
-        resetToken: result.resetToken,
       });
     } catch (err) {
       next(err);

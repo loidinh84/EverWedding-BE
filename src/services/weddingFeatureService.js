@@ -8,7 +8,7 @@ import {
 
 export { FEATURE_SECTIONS, DEFAULT_FEATURE_DATA };
 
-async function assertWeddingAccess(weddingId, user) {
+async function assertWeddingAccess(weddingId, user, { requireWrite = false } = {}) {
   const wedding = await weddingRepository.findById(weddingId);
   if (!wedding) {
     throw new AppError("Không tìm thấy hồ sơ đám cưới", 404);
@@ -26,6 +26,12 @@ async function assertWeddingAccess(weddingId, user) {
   });
   if (!member) {
     throw new AppError("Bạn không có quyền truy cập hồ sơ đám cưới này", 403);
+  }
+  if (requireWrite && member.member_role === "viewer") {
+    throw new AppError(
+      "Tài khoản cộng tác viên chỉ có quyền xem, không thể chỉnh sửa cấu hình sự kiện",
+      403
+    );
   }
   return wedding;
 }
@@ -83,7 +89,7 @@ const weddingFeatureService = {
       throw new AppError("Mục cấu hình không hợp lệ", 400);
     }
 
-    await assertWeddingAccess(weddingId, user);
+    await assertWeddingAccess(weddingId, user, { requireWrite: true });
     const current = await this.getFeatures(weddingId, user);
     const nextSectionData = {
       ...current[section],

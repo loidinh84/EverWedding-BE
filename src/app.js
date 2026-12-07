@@ -1,19 +1,23 @@
 import express from "express";
 import cors from "cors";
+import morgan from "morgan";
 import { ZodError } from "zod";
 import prisma from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
 import weddingRoutes from "./routes/weddingRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
+import feedbackRoutes from "./routes/feedbackRoutes.js";
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
+app.use(morgan("dev"));
 
 app.use("/api/auth", authRoutes);
 app.use("/api/weddings", weddingRoutes);
 app.use("/api/uploads", uploadRoutes);
+app.use("/api/feedbacks", feedbackRoutes);
 
 app.get("/api/health", async (req, res) => {
   try {
@@ -32,6 +36,13 @@ app.get("/api/health", async (req, res) => {
       error: err.message,
     });
   }
+});
+
+app.use((req, res) => {
+  res.status(404).json({
+    status: "fail",
+    message: `Route not found: ${req.method} ${req.originalUrl}`,
+  });
 });
 
 app.use((err, req, res, next) => {

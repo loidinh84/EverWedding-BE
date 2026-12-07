@@ -8,7 +8,7 @@ import {
 } from "../utils/jwt.js";
 
 const authService = {
-  async register({ email, password, full_name, role }) {
+  async register({ email, password, full_name }) {
     const existingUser = await userRepository.findByEmail(email);
     if (existingUser) {
       throw new AppError("Email này đã được sử dụng!", 409);
@@ -21,7 +21,7 @@ const authService = {
       email,
       password_hash,
       full_name,
-      role: role || "couple",
+      role: "couple",
       is_active: true,
     });
     if (!newUser) {
@@ -84,12 +84,15 @@ const authService = {
   async forgotPassword(email) {
     const user = await userRepository.findByEmail(email);
     if (!user) {
-      return { message: "Hãy kiểm tra email của bạn!" };
+      return { message: "Nếu email tồn tại, hướng dẫn đặt lại mật khẩu đã được gửi!" };
     }
 
-    const resetToken = generateResetToken({ id: user.id });
+    // Tạo token đặt lại mật khẩu để gửi qua email (không bao giờ trả trực tiếp ra HTTP response)
+    generateResetToken({ id: user.id });
 
-    return { message: "Vui lòng kiểm tra email!", resetToken };
+    return {
+      message: "Nếu email tồn tại, hướng dẫn đặt lại mật khẩu đã được gửi!",
+    };
   },
 
   async resetPassword({ token, newPassword }) {
