@@ -7,6 +7,7 @@ import authRoutes from "./routes/authRoutes.js";
 import weddingRoutes from "./routes/weddingRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
 import feedbackRoutes from "./routes/feedbackRoutes.js";
+import guestRoutes from "./routes/guestRoutes.js";
 
 const app = express();
 
@@ -18,6 +19,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/weddings", weddingRoutes);
 app.use("/api/uploads", uploadRoutes);
 app.use("/api/feedbacks", feedbackRoutes);
+app.use("/api/guests", guestRoutes);
 
 app.get("/api/health", async (req, res) => {
   try {
