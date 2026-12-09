@@ -5,6 +5,7 @@ import {
   DEFAULT_FEATURE_DATA,
   FEATURE_SECTIONS,
 } from "../constants/featureDefaults.js";
+import { sendWeddingEmail as sendWeddingEmailInternal } from "./emailService.js";
 
 export { FEATURE_SECTIONS, DEFAULT_FEATURE_DATA };
 
@@ -109,6 +110,14 @@ const weddingFeatureService = {
       ...current,
       [section]: nextSectionData,
     };
+  },
+
+  async sendWeddingEmail(weddingId, payload = {}, user) {
+    const wedding = await assertWeddingAccess(weddingId, user, {
+      requireWrite: true,
+    });
+    const features = await this.getFeatures(weddingId, user);
+    return sendWeddingEmailInternal({ wedding, features, payload });
   },
 };
 
