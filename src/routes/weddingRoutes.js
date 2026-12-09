@@ -4,11 +4,14 @@ import { authenticate } from "../middlewares/authMiddleware.js";
 
 const router = Router();
 
+router.get("/public/contact/:slug", weddingController.getPublicContactForm);
+router.post("/public/contact/:slug", weddingController.submitPublicContactForm);
 router.get("/public/site/:slug", weddingController.getPublicWeddingSite);
 router.post(
   "/public/site/:slug/verify-password",
   weddingController.verifyPublicSitePassword
 );
+router.post("/public/rsvp/:slug", weddingController.submitPublicRsvp);
 
 router.use(authenticate);
 

@@ -1,7 +1,10 @@
 import weddingService from "../services/weddingService.js";
 import weddingFeatureService from "../services/weddingFeatureService.js";
 import {
+  getPublicContactForm as getPublicContactFormService,
   getPublicWeddingSite as getPublicWeddingSiteService,
+  submitPublicContactForm as submitPublicContactFormService,
+  submitPublicRsvp as submitPublicRsvpService,
   verifyPublicSitePassword as verifyPublicSitePasswordService,
 } from "../services/publicWeddingService.js";
 
@@ -168,6 +171,47 @@ const weddingController = {
       );
       res.status(200).json({
         status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async getPublicContactForm(req, res, next) {
+    try {
+      const data = await getPublicContactFormService(req.params.slug);
+      res.status(200).json({
+        status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async submitPublicContactForm(req, res, next) {
+    try {
+      const data = await submitPublicContactFormService(
+        req.params.slug,
+        req.body
+      );
+      res.status(201).json({
+        status: "success",
+        message: "Đã gửi thông tin liên hệ thành công!",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async submitPublicRsvp(req, res, next) {
+    try {
+      const data = await submitPublicRsvpService(req.params.slug, req.body);
+      res.status(201).json({
+        status: "success",
+        message: "Đã xác nhận tham dự (RSVP) thành công!",
         data,
       });
     } catch (err) {
