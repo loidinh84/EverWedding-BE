@@ -117,7 +117,12 @@ const weddingFeatureService = {
       requireWrite: true,
     });
     const features = await this.getFeatures(weddingId, user);
-    return sendWeddingEmailInternal({ wedding, features, payload });
+    return sendWeddingEmailInternal({
+      wedding,
+      features,
+      payload,
+      actorId: user?.id || null,
+    });
   },
 };
 
