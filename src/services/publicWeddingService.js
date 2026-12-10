@@ -421,6 +421,18 @@ export async function submitPublicRsvp(slug, payload = {}) {
     throw new AppError("Cổng xác nhận tham dự (RSVP) hiện đang đóng", 403);
   }
 
+  if (currentRsvp.hasDeadline && currentRsvp.rsvpDeadline) {
+    const deadlineEnd = new Date(
+      `${String(currentRsvp.rsvpDeadline).slice(0, 10)}T23:59:59`
+    );
+    if (!Number.isNaN(deadlineEnd.getTime()) && Date.now() > deadlineEnd.getTime()) {
+      throw new AppError(
+        "Đã quá hạn xác nhận tham dự (RSVP) cho sự kiện này.",
+        403
+      );
+    }
+  }
+
   if (currentRsvp.requirePassword) {
     const expectedPwd = String(
       currentRsvp.rsvpPassword || rawWeb.eventPassword || ""
@@ -438,7 +450,10 @@ export async function submitPublicRsvp(slug, payload = {}) {
     payload.rsvp_status !== "declined" &&
     payload.attending !== false;
   const rsvpStatus = attending ? "attending" : "declined";
-  const companions = Math.max(0, Number(payload.companions) || 0);
+  const companions =
+    currentRsvp.allowPlusOne === false
+      ? 0
+      : Math.max(0, Number(payload.companions) || 0);
   const meal = String(payload.meal || "").trim();
   const allergy = String(payload.allergy || "").trim();
   const note = String(payload.note || payload.wishes || "").trim();
@@ -468,6 +483,13 @@ export async function submitPublicRsvp(slug, payload = {}) {
         full_name: { equals: guestName, mode: "insensitive" },
       },
     });
+  }
+
+  if (currentRsvp.restrictToGuestList && !existingGuest) {
+    throw new AppError(
+      "Sự kiện này chỉ nhận phản hồi từ khách mời có tên trong danh sách. Vui lòng kiểm tra lại họ tên chính xác.",
+      403
+    );
   }
 
   const dietaryNote = [meal, allergy].filter(Boolean).join(" · ") || null;

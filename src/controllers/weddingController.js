@@ -152,6 +152,23 @@ const weddingController = {
     }
   },
 
+  async sendEmail(req, res, next) {
+    try {
+      const result = await weddingFeatureService.sendWeddingEmail(
+        req.params.id,
+        req.body,
+        req.user
+      );
+      res.status(200).json({
+        status: "success",
+        message: `Đã gửi email thành công tới ${result.sentCount} địa chỉ`,
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async getPublicWeddingSite(req, res, next) {
     try {
       const data = await getPublicWeddingSiteService(req.params.slug);

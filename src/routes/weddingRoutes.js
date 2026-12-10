@@ -30,5 +30,6 @@ router.delete("/:id/members/:userId", weddingController.removeMember);
 router.get("/:id/features", weddingController.getFeatures);
 router.patch("/:id/features/:section", weddingController.updateFeatureSection);
 router.put("/:id/features/:section", weddingController.updateFeatureSection);
+router.post("/:id/send-email", weddingController.sendEmail);
 
 export default router;
