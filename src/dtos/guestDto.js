@@ -79,6 +79,12 @@ export const updateGuestSchema = z
         error: "Trạng thái tham dự không hợp lệ!",
       })
       .optional(),
+    attending_count: z.coerce
+      .number()
+      .int("Số người tham dự không hợp lệ!")
+      .min(0, "Số người tham dự không hợp lệ!")
+      .max(20, "Số người tham dự không hợp lệ!")
+      .optional(),
     dietary_note: z
       .string()
       .trim()
@@ -104,24 +110,36 @@ export const filterGuestQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
-export const rsvpResponseSchema = z.object({
-  rsvp_status: z.enum(["accepted", "attending", "declined"], {
-    error: "Trạng thái tham dự không hợp lệ!",
-  }),
-  attending_count: z.coerce
-    .number()
-    .int("Số người tham dự không hợp lệ!")
-    .min(1, "Số người tham dự không hợp lệ!")
-    .max(20, "Số người tham dự không hợp lệ!")
-    .default(1),
-  dietary_note: z
-    .string()
-    .trim()
-    .max(255, "Ghi chú ăn uống tối đa 255 ký tự.")
-    .optional()
-    .nullable(),
-  wish_message: z.string().trim().optional().nullable(),
-});
+export const rsvpResponseSchema = z
+  .object({
+    rsvp_status: z.enum(["accepted", "attending", "declined"], {
+      error: "Trạng thái tham dự không hợp lệ!",
+    }),
+    attending_count: z.coerce
+      .number()
+      .int("Số người tham dự không hợp lệ!")
+      .min(0, "Số người tham dự không hợp lệ!")
+      .max(20, "Số người tham dự không hợp lệ!")
+      .optional(),
+    dietary_note: z
+      .string()
+      .trim()
+      .max(255, "Ghi chú ăn uống tối đa 255 ký tự.")
+      .optional()
+      .nullable(),
+    wish_message: z.string().trim().optional().nullable(),
+  })
+  .superRefine((data, ctx) => {
+    const isAttending =
+      data.rsvp_status === "accepted" || data.rsvp_status === "attending";
+    if (isAttending && data.attending_count !== undefined && data.attending_count < 1) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["attending_count"],
+        message: "Số người tham dự tối thiểu là 1 khi xác nhận tham dự!",
+      });
+    }
+  });
 
 export const createGuestGroupSchema = z.object({
   wedding_id: z.string().uuid("Thông tin đám cưới không hợp lệ!"),

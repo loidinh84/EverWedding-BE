@@ -12,6 +12,7 @@ router.post(
   "/public/site/:slug/verify-password",
   weddingController.verifyPublicSitePassword
 );
+router.get("/public/rsvp/:slug", weddingController.getPublicRsvpForm);
 router.post("/public/rsvp/:slug", weddingController.submitPublicRsvp);
 
 router.use(authenticate);

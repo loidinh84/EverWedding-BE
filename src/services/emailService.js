@@ -26,6 +26,13 @@ const sanitizeUrl = (value = "") => {
   }
 };
 
+const replaceGuestTokens = (text = "", { guestName, coupleNames, rsvpUrl, invitationUrl }) =>
+  String(text || "")
+    .replace(/\{\{\s*guest_name\s*\}\}/gi, guestName || "Quý khách")
+    .replace(/\{\{\s*couple_names?\s*\}\}/gi, coupleNames || "EverWedding")
+    .replace(/\{\{\s*rsvp_url\s*\}\}/gi, rsvpUrl || "")
+    .replace(/\{\{\s*invitation_url\s*\}\}/gi, invitationUrl || "");
+
 export const createGmailTransporter = () => {
   const smtpUser = process.env.SMTP_USER;
   const smtpPass = process.env.SMTP_PASS;
@@ -49,14 +56,68 @@ export async function sendWeddingEmail({
   wedding,
   features,
   payload = {},
+  actorId = null,
+  transporter: customTransporter = null,
 }) {
   const smtpUser = process.env.SMTP_USER;
   const smtpPass = process.env.SMTP_PASS;
-  if (!smtpUser || !smtpPass) {
+  if (!customTransporter && (!smtpUser || !smtpPass)) {
     throw new AppError(
       "Chưa cấu hình SMTP_USER / SMTP_PASS trong .env của Backend",
       500
     );
+  }
+
+  // Luôn truy vấn danh sách khách trong DB để cá nhân hóa tên & đường dẫn RSVP riêng (invite_token)
+  const dbGuests = await prisma.guests.findMany({
+    where: { wedding_id: wedding.id },
+    select: {
+      id: true,
+      full_name: true,
+      email: true,
+      invite_token: true,
+    },
+  });
+
+  const guestByEmail = new Map();
+  for (const g of dbGuests) {
+    const email = String(g.email || "").trim().toLowerCase();
+    if (EMAIL_REGEX.test(email) && !guestByEmail.has(email)) {
+      guestByEmail.set(email, {
+        id: g.id,
+        fullName: String(g.full_name || "").trim(),
+        inviteToken: String(g.invite_token || "").trim(),
+      });
+    }
+  }
+
+  const featureGuestList = Array.isArray(features?.collect_contacts?.guestList)
+    ? features.collect_contacts.guestList
+    : [];
+  for (const g of featureGuestList) {
+    const email = String(g.email || "").trim().toLowerCase();
+    if (EMAIL_REGEX.test(email) && !guestByEmail.has(email)) {
+      const fullName = [g.lastName, g.firstName].filter(Boolean).join(" ").trim() || String(g.fullName || "").trim();
+      guestByEmail.set(email, {
+        id: g.id || null,
+        fullName,
+        inviteToken: String(g.inviteToken || "").trim(),
+      });
+    }
+  }
+
+  const featureSubmissions = Array.isArray(features?.collect_contacts?.submissions)
+    ? features.collect_contacts.submissions
+    : [];
+  for (const s of featureSubmissions) {
+    const email = String(s.email || "").trim().toLowerCase();
+    if (EMAIL_REGEX.test(email) && !guestByEmail.has(email)) {
+      guestByEmail.set(email, {
+        id: s.guestId || null,
+        fullName: String(s.name || "").trim(),
+        inviteToken: "",
+      });
+    }
   }
 
   let targetEmails = [];
@@ -81,31 +142,7 @@ export async function sendWeddingEmail({
       )
     );
   } else {
-    const guestList = Array.isArray(features?.collect_contacts?.guestList)
-      ? features.collect_contacts.guestList
-      : [];
-    const fromFeature = guestList
-      .map((g) => String(g.email || "").trim().toLowerCase())
-      .filter((e) => EMAIL_REGEX.test(e));
-
-    const submissions = Array.isArray(features?.collect_contacts?.submissions)
-      ? features.collect_contacts.submissions
-      : [];
-    const fromSubmissions = submissions
-      .map((s) => String(s.email || "").trim().toLowerCase())
-      .filter((e) => EMAIL_REGEX.test(e));
-
-    const dbGuests = await prisma.guests.findMany({
-      where: { wedding_id: wedding.id },
-      select: { email: true },
-    });
-    const fromDb = dbGuests
-      .map((g) => String(g.email || "").trim().toLowerCase())
-      .filter((e) => EMAIL_REGEX.test(e));
-
-    targetEmails = Array.from(
-      new Set([...fromFeature, ...fromSubmissions, ...fromDb])
-    );
+    targetEmails = Array.from(guestByEmail.keys());
   }
 
   if (targetEmails.length === 0) {
@@ -115,32 +152,123 @@ export async function sendWeddingEmail({
     );
   }
 
-  const transporter = createGmailTransporter();
+  const transporter = customTransporter || createGmailTransporter();
 
+  const frontendOrigin = String(
+    process.env.FRONTEND_URL || "http://localhost:5173"
+  )
+    .trim()
+    .replace(/\/+$/, "");
+
+  const coupleNames =
+    [wedding.groom_name, wedding.bride_name].filter(Boolean).join(" & ") ||
+    wedding.title ||
+    "EverWedding";
   const senderTitle = String(
-    payload.senderName || wedding.title || "EverWed"
+    payload.senderName || wedding.title || coupleNames || "EverWedding"
   ).trim();
-  const subject = String(
+  const baseSubject = String(
     payload.subject || `Thư mời từ ${senderTitle}`
   ).trim();
-  const bodyText = String(payload.body || "").trim();
+  const headline = String(payload.headline || "").trim();
+  const baseBodyText = String(payload.body || "").trim();
   const buttonText = String(payload.buttonText || "").trim();
-  const ctaUrl = sanitizeUrl(payload.ctaUrl);
+  const baseCtaUrl = sanitizeUrl(payload.ctaUrl);
+  const publicRsvpFallbackUrl = wedding.slug
+    ? sanitizeUrl(`${frontendOrigin}/rsvp/${encodeURIComponent(wedding.slug)}`)
+    : "";
 
   const safeSenderTitle = escapeHtml(senderTitle);
-  const safeBodyText = escapeHtml(bodyText);
-  const safeButtonText = escapeHtml(buttonText);
-  const safeCtaUrl = escapeHtml(ctaUrl);
+  const safeHeadline = escapeHtml(headline);
+  const safeHeaderSender = senderTitle.replace(/["\r\n]/g, "");
 
-  const html = `
+  const sentRecipients = [];
+  const failedRecipients = [];
+  let personalizedCount = 0;
+
+  // Gửi riêng từng email cho từng khách mời để bảo mật danh sách email & cá nhân hóa link RSVP
+  for (const recipientEmail of targetEmails) {
+    const guest = guestByEmail.get(recipientEmail) || null;
+    const guestName = guest?.fullName || "";
+    const inviteToken = guest?.inviteToken || "";
+
+    const personalInvitationUrl = inviteToken
+      ? sanitizeUrl(`${frontendOrigin}/invitation/${encodeURIComponent(inviteToken)}`)
+      : wedding.slug
+        ? sanitizeUrl(
+            `${frontendOrigin}/invitation?view=true&slug=${encodeURIComponent(wedding.slug)}${
+              guestName ? `&guest=${encodeURIComponent(guestName)}` : ""
+            }`
+          )
+        : "";
+    const personalRsvpUrl = inviteToken
+      ? sanitizeUrl(`${frontendOrigin}/invitation/${encodeURIComponent(inviteToken)}#rsvp-section`)
+      : publicRsvpFallbackUrl;
+
+    if (guestName || inviteToken) {
+      personalizedCount += 1;
+    }
+
+    // Nếu ctaUrl đang trống hoặc trỏ chung /invitation chưa gắn token/slug, ưu tiên link thiệp cá nhân
+    const isGenericInvitationUrl =
+      baseCtaUrl && /\/invitation\/?$/i.test(baseCtaUrl);
+    const effectiveCtaUrl =
+      !baseCtaUrl || (isGenericInvitationUrl && personalInvitationUrl)
+        ? personalInvitationUrl || personalRsvpUrl
+        : baseCtaUrl;
+    const effectiveButtonText =
+      buttonText || (effectiveCtaUrl ? "Mở thiệp & xác nhận RSVP" : "");
+
+    const personalizedSubject = replaceGuestTokens(baseSubject, {
+      guestName,
+      coupleNames,
+      rsvpUrl: personalRsvpUrl,
+      invitationUrl: personalInvitationUrl,
+    });
+    const personalizedBody = replaceGuestTokens(baseBodyText, {
+      guestName,
+      coupleNames,
+      rsvpUrl: personalRsvpUrl,
+      invitationUrl: personalInvitationUrl,
+    });
+
+    const greetingLine = guestName ? `Kính gửi ${guestName},` : "";
+    const safeGreeting = escapeHtml(greetingLine);
+    const safeBodyText = escapeHtml(personalizedBody);
+    const safeButtonText = escapeHtml(effectiveButtonText);
+    const safeEffectiveCtaUrl = escapeHtml(effectiveCtaUrl);
+    const showSecondaryPersonalRsvp =
+      Boolean(personalRsvpUrl) &&
+      personalRsvpUrl !== effectiveCtaUrl &&
+      Boolean(inviteToken);
+    const safePersonalRsvpUrl = escapeHtml(personalRsvpUrl);
+
+    const html = `
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 560px; margin: 0 auto; background: #FAF8F5; border: 1px solid #EAE3D8; border-radius: 16px; padding: 32px; color: #1F1A17;">
-      <p style="font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: #8C7A68; margin: 0 0 8px;">EverWed · Thiệp &amp; Thông báo</p>
-      <h2 style="margin: 0 0 16px; font-size: 22px; color: #1F1A17;">${safeSenderTitle}</h2>
+      <p style="font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: #8C7A68; margin: 0 0 8px;">EverWedding · Thiệp &amp; Thông báo</p>
+      <h2 style="margin: 0 0 12px; font-size: 22px; color: #1F1A17;">${safeSenderTitle}</h2>
+      ${
+        safeHeadline
+          ? `<p style="margin: 0 0 14px; font-size: 15px; font-weight: 600; color: #3B2A1A;">${safeHeadline}</p>`
+          : ""
+      }
+      ${
+        safeGreeting
+          ? `<p style="margin: 0 0 10px; font-size: 14px; font-weight: 600; color: #1F1A17;">${safeGreeting}</p>`
+          : ""
+      }
       <p style="font-size: 14px; line-height: 1.7; white-space: pre-line; color: #3B2A1A;">${safeBodyText}</p>
       ${
-        buttonText && ctaUrl
+        effectiveButtonText && effectiveCtaUrl
           ? `<div style="margin-top: 24px; text-align: center;">
-              <a href="${safeCtaUrl}" style="display: inline-block; background: #3B52DE; color: #FFFFFF; text-decoration: none; padding: 12px 28px; border-radius: 999px; font-size: 13px; font-weight: 600;">${safeButtonText}</a>
+              <a href="${safeEffectiveCtaUrl}" style="display: inline-block; background: #3B52DE; color: #FFFFFF; text-decoration: none; padding: 12px 28px; border-radius: 999px; font-size: 13px; font-weight: 600;">${safeButtonText}</a>
+            </div>`
+          : ""
+      }
+      ${
+        showSecondaryPersonalRsvp
+          ? `<div style="margin-top: 16px; text-align: center;">
+              <a href="${safePersonalRsvpUrl}" style="font-size: 12px; color: #3B52DE; text-decoration: underline;">Xác nhận tham dự (RSVP) bằng liên kết mời riêng của bạn</a>
             </div>`
           : ""
       }
@@ -149,24 +277,73 @@ export async function sendWeddingEmail({
     </div>
   `;
 
-  const safeHeaderSender = senderTitle.replace(/["\r\n]/g, "");
+    const plainTextParts = [
+      greetingLine,
+      personalizedBody,
+      effectiveCtaUrl
+        ? `${effectiveButtonText || "Mở liên kết"}: ${effectiveCtaUrl}`
+        : "",
+      showSecondaryPersonalRsvp
+        ? `Liên kết RSVP riêng của bạn: ${personalRsvpUrl}`
+        : "",
+    ].filter(Boolean);
 
+    try {
+      await transporter.sendMail({
+        from: `"${safeHeaderSender}" <${smtpUser}>`,
+        to: recipientEmail,
+        subject: personalizedSubject,
+        text: plainTextParts.join("\n\n"),
+        html,
+      });
+      sentRecipients.push(recipientEmail);
+    } catch (err) {
+      failedRecipients.push({
+        email: recipientEmail,
+        error: err.message || "SMTP error",
+      });
+    }
+  }
+
+  // Ghi nhận audit log gửi thư vào bảng audit_logs (EW-54)
+  let auditLogId = null;
   try {
-    await transporter.sendMail({
-      from: `"${safeHeaderSender}" <${smtpUser}>`,
-      to: targetEmails.join(", "),
-      subject,
-      text: ctaUrl
-        ? `${bodyText}\n\n${buttonText || "Mở liên kết"}: ${ctaUrl}`
-        : bodyText,
-      html,
+    const auditRecord = await prisma.audit_logs.create({
+      data: {
+        actor_id: actorId || wedding.owner_id || null,
+        action: "SEND_WEDDING_EMAIL",
+        entity_type: "wedding",
+        entity_id: wedding.id,
+        new_value: {
+          subject: baseSubject,
+          senderTitle,
+          totalTargeted: targetEmails.length,
+          sentCount: sentRecipients.length,
+          failedCount: failedRecipients.length,
+          personalizedCount,
+          recipients: sentRecipients,
+          failedRecipients,
+          ctaUrl: baseCtaUrl || null,
+          sentAt: new Date().toISOString(),
+        },
+      },
     });
-  } catch (err) {
-    throw new AppError(`Gửi email thất bại: ${err.message}`, 502);
+    auditLogId = auditRecord.id;
+  } catch (auditErr) {
+    console.error("[emailService] Failed to write audit_logs:", auditErr.message);
+  }
+
+  if (sentRecipients.length === 0) {
+    const firstError = failedRecipients[0]?.error || "Không rõ nguyên nhân";
+    throw new AppError(`Gửi email thất bại: ${firstError}`, 502);
   }
 
   return {
-    sentCount: targetEmails.length,
-    recipients: targetEmails,
+    sentCount: sentRecipients.length,
+    failedCount: failedRecipients.length,
+    personalizedCount,
+    recipients: sentRecipients,
+    failedRecipients,
+    auditLogId,
   };
 }

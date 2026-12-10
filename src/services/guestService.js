@@ -12,7 +12,11 @@ const assertValidUuid = (id, label = "ID") => {
   }
 };
 
-const assertWeddingAccess = async (weddingId, user) => {
+const assertWeddingAccess = async (
+  weddingId,
+  user,
+  { requireWrite = false } = {}
+) => {
   assertValidUuid(weddingId, "Thông tin đám cưới");
 
   const wedding = await prisma.weddings.findUnique({
@@ -31,11 +35,18 @@ const assertWeddingAccess = async (weddingId, user) => {
   if (user?.role === "admin") return;
 
   const isOwner = wedding.owner_id === user?.id;
-  const isMember = wedding.wedding_members.some((m) => m.user_id === user?.id);
+  const member = wedding.wedding_members.find((m) => m.user_id === user?.id);
 
-  if (!isOwner && !isMember) {
+  if (!isOwner && !member) {
     throw new AppError(
       "Bạn không có quyền quản trị khách mời của đám cưới này!",
+      403
+    );
+  }
+
+  if (requireWrite && !isOwner && member?.member_role === "viewer") {
+    throw new AppError(
+      "Tài khoản cộng tác viên chỉ có quyền xem, không thể chỉnh sửa danh sách khách mời!",
       403
     );
   }
@@ -54,7 +65,7 @@ const assertGroupBelongsToWedding = async (groupId, weddingId) => {
 
 const guestService = {
   async createGuest(weddingId, guestData, user) {
-    await assertWeddingAccess(weddingId, user);
+    await assertWeddingAccess(weddingId, user, { requireWrite: true });
     await assertGroupBelongsToWedding(guestData.group_id, weddingId);
 
     let invite_token;
@@ -119,7 +130,7 @@ const guestService = {
       throw new AppError("Không tìm thấy khách mời!", 404);
     }
 
-    await assertWeddingAccess(guest.wedding_id, user);
+    await assertWeddingAccess(guest.wedding_id, user, { requireWrite: true });
 
     if (updateData.group_id !== undefined && updateData.group_id !== null) {
       await assertGroupBelongsToWedding(updateData.group_id, guest.wedding_id);
@@ -128,6 +139,27 @@ const guestService = {
     const normalizedUpdate = { ...updateData };
     if (normalizedUpdate.rsvp_status === "attending") {
       normalizedUpdate.rsvp_status = "accepted";
+    }
+
+    const effectiveStatus = normalizedUpdate.rsvp_status || guest.rsvp_status;
+    if (effectiveStatus === "accepted") {
+      const nextCount =
+        normalizedUpdate.attending_count !== undefined
+          ? Math.max(1, normalizedUpdate.attending_count)
+          : Math.max(1, guest.attending_count || 0);
+      normalizedUpdate.attending_count = nextCount;
+      const effectiveMax =
+        normalizedUpdate.max_companions !== undefined
+          ? normalizedUpdate.max_companions
+          : guest.max_companions || 0;
+      if (nextCount > effectiveMax + 1) {
+        normalizedUpdate.max_companions = nextCount - 1;
+      }
+    } else if (
+      normalizedUpdate.rsvp_status === "declined" ||
+      normalizedUpdate.rsvp_status === "pending"
+    ) {
+      normalizedUpdate.attending_count = 0;
     }
 
     return guestRepository.update(id, normalizedUpdate);
@@ -140,7 +172,7 @@ const guestService = {
       throw new AppError("Không tìm thấy khách mời!", 404);
     }
 
-    await assertWeddingAccess(guest.wedding_id, user);
+    await assertWeddingAccess(guest.wedding_id, user, { requireWrite: true });
 
     await guestRepository.delete(id);
     return { id, message: "Xóa khách mời thành công." };
@@ -157,7 +189,7 @@ const guestService = {
   },
 
   async createGuestGroup(weddingId, groupData, user) {
-    await assertWeddingAccess(weddingId, user);
+    await assertWeddingAccess(weddingId, user, { requireWrite: true });
     return guestRepository.createGroup({
       wedding_id: weddingId,
       name: groupData.name,
@@ -172,7 +204,7 @@ const guestService = {
       throw new AppError("Không tìm thấy nhóm khách mời!", 404);
     }
 
-    await assertWeddingAccess(group.wedding_id, user);
+    await assertWeddingAccess(group.wedding_id, user, { requireWrite: true });
     return guestRepository.updateGroup(groupId, updateData);
   },
 
@@ -183,7 +215,7 @@ const guestService = {
       throw new AppError("Không tìm thấy nhóm khách mời!", 404);
     }
 
-    await assertWeddingAccess(group.wedding_id, user);
+    await assertWeddingAccess(group.wedding_id, user, { requireWrite: true });
     await prisma.guests.updateMany({
       where: { group_id: groupId },
       data: { group_id: null },
@@ -227,12 +259,23 @@ const guestService = {
       );
     }
 
+    const dbStatus = isAttending ? "accepted" : "declined";
     const updated = await guestRepository.update(guest.id, {
-      rsvp_status: isAttending ? "attending" : "declined",
+      rsvp_status: dbStatus,
       attending_count: attendingCount,
       dietary_note: rsvpData.dietary_note || null,
       wish_message: rsvpData.wish_message || null,
       responded_at: new Date(),
+    });
+
+    await prisma.rsvp_responses.create({
+      data: {
+        guest_id: guest.id,
+        status: dbStatus,
+        attending_count: attendingCount,
+        note: [rsvpData.dietary_note, rsvpData.wish_message].filter(Boolean).join(" — ") || null,
+        responded_at: new Date(),
+      },
     });
 
     return updated;
