@@ -2,6 +2,7 @@ import weddingService from "../services/weddingService.js";
 import weddingFeatureService from "../services/weddingFeatureService.js";
 import {
   getPublicContactForm as getPublicContactFormService,
+  getPublicInvitation as getPublicInvitationService,
   getPublicWeddingSite as getPublicWeddingSiteService,
   submitPublicContactForm as submitPublicContactFormService,
   submitPublicRsvp as submitPublicRsvpService,
@@ -186,6 +187,21 @@ const weddingController = {
         req.params.slug,
         req.body?.password
       );
+      res.status(200).json({
+        status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async getPublicInvitation(req, res, next) {
+    try {
+      const data = await getPublicInvitationService({
+        weddingId: req.query.weddingId,
+        slug: req.query.slug,
+      });
       res.status(200).json({
         status: "success",
         data,
