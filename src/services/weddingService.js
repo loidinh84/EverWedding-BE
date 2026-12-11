@@ -183,13 +183,23 @@ const weddingService = {
     };
   },
 
-  async addMember(weddingId, { email, role = "editor" }, user) {
+  async addMember(weddingId, { email, role, member_role } = {}, user) {
     const wedding = await weddingRepository.findByIdOrThrow(weddingId);
     assertOwnership(wedding, user);
 
     const normalizedEmail = String(email || "").trim().toLowerCase();
     if (!normalizedEmail) {
       throw new AppError("Vui lòng nhập email cộng tác viên", 400);
+    }
+
+    const requestedRole = String(role ?? member_role ?? "editor")
+      .trim()
+      .toLowerCase();
+    if (requestedRole !== "viewer" && requestedRole !== "editor") {
+      throw new AppError(
+        "Vai trò cộng tác viên không hợp lệ (chỉ chấp nhận 'editor' hoặc 'viewer')",
+        400
+      );
     }
 
     const targetUser = await prisma.user.findUnique({
@@ -221,7 +231,7 @@ const weddingService = {
       throw new AppError("Người này đã là cộng tác viên của sự kiện", 409);
     }
 
-    const memberRole = role === "viewer" ? "viewer" : "editor";
+    const memberRole = requestedRole;
     const created = await prisma.wedding_members.create({
       data: {
         wedding_id: weddingId,
