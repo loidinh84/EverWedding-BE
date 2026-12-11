@@ -1,15 +1,29 @@
 import prisma from "../config/db.js";
 import guestRepository from "../repositories/guestRepository.js";
 import { generateSecureGuestToken } from "../utils/tokenGenerator.js";
+import {
+  sanitizeGuestForViewer,
+  sanitizePublicGuest,
+} from "../utils/piiSanitizer.js";
 import AppError from "../utils/AppError.js";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const INVITE_TOKEN_REGEX = /^[a-f0-9]{16,64}$/i;
+
 const assertValidUuid = (id, label = "ID") => {
   if (!id || !UUID_REGEX.test(String(id))) {
     throw new AppError(`${label} không hợp lệ!`, 400);
   }
+};
+
+const assertValidInviteToken = (token) => {
+  const normalized = String(token || "").trim();
+  if (!normalized || !INVITE_TOKEN_REGEX.test(normalized)) {
+    throw new AppError("Mã thiệp mời không hợp lệ!", 400);
+  }
+  return normalized;
 };
 
 const assertWeddingAccess = async (
@@ -32,7 +46,9 @@ const assertWeddingAccess = async (
     throw new AppError("Không tìm thấy thông tin đám cưới!", 404);
   }
 
-  if (user?.role === "admin") return;
+  if (user?.role === "admin") {
+    return { isAdmin: true, isOwner: false, isViewer: false };
+  }
 
   const isOwner = wedding.owner_id === user?.id;
   const member = wedding.wedding_members.find((m) => m.user_id === user?.id);
@@ -44,12 +60,16 @@ const assertWeddingAccess = async (
     );
   }
 
-  if (requireWrite && !isOwner && member?.member_role === "viewer") {
+  const isViewer = !isOwner && member?.member_role === "viewer";
+
+  if (requireWrite && isViewer) {
     throw new AppError(
       "Tài khoản cộng tác viên chỉ có quyền xem, không thể chỉnh sửa danh sách khách mời!",
       403
     );
   }
+
+  return { isAdmin: false, isOwner, isViewer };
 };
 
 const assertGroupBelongsToWedding = async (groupId, weddingId) => {
@@ -61,6 +81,57 @@ const assertGroupBelongsToWedding = async (groupId, weddingId) => {
       404
     );
   }
+};
+
+const scrubGuestPiiFromFeatureConfigs = async (weddingId, guestId) => {
+  const rows = await prisma.$queryRaw`
+    SELECT collect_contacts, rsvp_config
+    FROM wedding_feature_configs
+    WHERE wedding_id = ${weddingId}::uuid
+    LIMIT 1
+  `;
+  if (rows.length === 0) return;
+
+  const currentContacts = rows[0].collect_contacts || {};
+  const currentRsvp = rows[0].rsvp_config || {};
+
+  const nextContacts = {
+    ...currentContacts,
+    ...(Array.isArray(currentContacts.submissions)
+      ? {
+          submissions: currentContacts.submissions.filter(
+            (s) => s?.guestId !== guestId
+          ),
+        }
+      : {}),
+    ...(Array.isArray(currentContacts.guestList)
+      ? {
+          guestList: currentContacts.guestList.filter(
+            (g) => g?.id !== guestId
+          ),
+        }
+      : {}),
+  };
+
+  const nextRsvp = {
+    ...currentRsvp,
+    ...(Array.isArray(currentRsvp.answers)
+      ? {
+          answers: currentRsvp.answers.filter((a) => a?.guestId !== guestId),
+        }
+      : {}),
+  };
+
+  await prisma.$executeRawUnsafe(
+    `UPDATE wedding_feature_configs
+     SET "collect_contacts" = $1::jsonb,
+         "rsvp_config" = $2::jsonb,
+         updated_at = NOW()
+     WHERE wedding_id = $3::uuid`,
+    JSON.stringify(nextContacts),
+    JSON.stringify(nextRsvp),
+    weddingId
+  );
 };
 
 const guestService = {
@@ -100,9 +171,9 @@ const guestService = {
   },
 
   async getGuests(weddingId, queryParams, user) {
-    await assertWeddingAccess(weddingId, user);
+    const access = await assertWeddingAccess(weddingId, user);
 
-    return guestRepository.findAll({
+    const result = await guestRepository.findAll({
       weddingId,
       groupId: queryParams.group_id,
       rsvpStatus: queryParams.rsvp_status,
@@ -110,6 +181,15 @@ const guestService = {
       page: queryParams.page,
       limit: queryParams.limit,
     });
+
+    if (access.isViewer) {
+      return {
+        ...result,
+        items: result.items.map(sanitizeGuestForViewer),
+      };
+    }
+
+    return result;
   },
 
   async getGuestById(id, user) {
@@ -119,8 +199,8 @@ const guestService = {
       throw new AppError("Không tìm thấy khách mời!", 404);
     }
 
-    await assertWeddingAccess(guest.wedding_id, user);
-    return guest;
+    const access = await assertWeddingAccess(guest.wedding_id, user);
+    return access.isViewer ? sanitizeGuestForViewer(guest) : guest;
   },
 
   async updateGuest(id, updateData, user) {
@@ -175,6 +255,22 @@ const guestService = {
     await assertWeddingAccess(guest.wedding_id, user, { requireWrite: true });
 
     await guestRepository.delete(id);
+    await scrubGuestPiiFromFeatureConfigs(guest.wedding_id, id).catch(() => {});
+    await prisma.audit_logs
+      .create({
+        data: {
+          actor_id: user?.id || null,
+          action: "DELETE_GUEST_PII",
+          entity_type: "guest",
+          entity_id: id,
+          new_value: {
+            weddingId: guest.wedding_id,
+            erasedAt: new Date().toISOString(),
+          },
+        },
+      })
+      .catch(() => {});
+
     return { id, message: "Xóa khách mời thành công." };
   },
 
@@ -225,24 +321,20 @@ const guestService = {
   },
 
   async getUserByToken(token) {
-    if (!token) {
-      throw new AppError("Mã thiệp mời không hợp lệ!", 400);
-    }
+    const validToken = assertValidInviteToken(token);
 
-    const guest = await guestRepository.findByInviteToken(token);
+    const guest = await guestRepository.findByInviteToken(validToken);
     if (!guest) {
       throw new AppError("Không tìm thấy thiệp mời tương ứng!", 404);
     }
 
-    return guest;
+    return sanitizePublicGuest(guest);
   },
 
   async respondRsvp(token, rsvpData) {
-    if (!token) {
-      throw new AppError("Mã thiệp mời không hợp lệ!", 400);
-    }
+    const validToken = assertValidInviteToken(token);
 
-    const guest = await guestRepository.findByInviteToken(token);
+    const guest = await guestRepository.findByInviteToken(validToken);
     if (!guest) {
       throw new AppError("Không tìm thấy thiệp mời tương ứng!", 404);
     }
@@ -273,12 +365,15 @@ const guestService = {
         guest_id: guest.id,
         status: dbStatus,
         attending_count: attendingCount,
-        note: [rsvpData.dietary_note, rsvpData.wish_message].filter(Boolean).join(" — ") || null,
+        note:
+          [rsvpData.dietary_note, rsvpData.wish_message]
+            .filter(Boolean)
+            .join(" — ") || null,
         responded_at: new Date(),
       },
     });
 
-    return updated;
+    return sanitizePublicGuest(updated);
   },
 };
 

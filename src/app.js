@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import morgan from "morgan";
+import swaggerUi from "swagger-ui-express";
 import { ZodError } from "zod";
 import prisma from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
@@ -8,14 +9,41 @@ import weddingRoutes from "./routes/weddingRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
 import feedbackRoutes from "./routes/feedbackRoutes.js";
 import guestRoutes from "./routes/guestRoutes.js";
+import swaggerSpec from "./docs/swaggerSpec.js";
+import { redactSensitiveUrl } from "./utils/piiSanitizer.js";
+import { noStoreHeaders } from "./middlewares/rateLimitMiddleware.js";
 
 const app = express();
 
+app.disable("x-powered-by");
 app.use(cors());
 app.use(express.json());
-app.use(morgan("dev"));
 
-app.use("/api/auth", authRoutes);
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-XSS-Protection", "0");
+  next();
+});
+
+morgan.token("redacted-url", (req) => redactSensitiveUrl(req.originalUrl || req.url));
+app.use(
+  morgan(":method :redacted-url :status :response-time ms - :res[content-length]")
+);
+
+app.get("/api/docs.json", (req, res) => {
+  res.status(200).json(swaggerSpec);
+});
+app.use(
+  "/api/docs",
+  swaggerUi.serve,
+  swaggerUi.setup(swaggerSpec, {
+    customSiteTitle: "EverWedding API Docs v0.2",
+  })
+);
+
+app.use("/api/auth", noStoreHeaders, authRoutes);
 app.use("/api/weddings", weddingRoutes);
 app.use("/api/uploads", uploadRoutes);
 app.use("/api/feedbacks", feedbackRoutes);
@@ -43,7 +71,7 @@ app.get("/api/health", async (req, res) => {
 app.use((req, res) => {
   res.status(404).json({
     status: "fail",
-    message: `Route not found: ${req.method} ${req.originalUrl}`,
+    message: `Route not found: ${req.method} ${redactSensitiveUrl(req.originalUrl)}`,
   });
 });
 

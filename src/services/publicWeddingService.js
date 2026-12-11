@@ -1,8 +1,14 @@
-import crypto from "node:crypto";
 import prisma from "../config/db.js";
 import AppError from "../utils/AppError.js";
 import { DEFAULT_FEATURE_DATA } from "../constants/featureDefaults.js";
 import { validateAndNormalizePhone } from "../utils/phoneValidator.js";
+import { generateSecureGuestToken } from "../utils/tokenGenerator.js";
+import {
+  maskAddress,
+  maskEmail,
+  maskPhone,
+  sanitizePublicGuest,
+} from "../utils/piiSanitizer.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_REGEX =
@@ -73,7 +79,6 @@ function buildFullPublicPayload(wedding, row = {}) {
 
   const hasEventPassword = Boolean(String(rawWeb.eventPassword || "").trim());
 
-  // Never expose plaintext passwords or private guest PII in public responses
   const safeWeb = {
     ...rawWeb,
     eventPassword: "",
@@ -134,7 +139,6 @@ export async function getPublicWeddingSite(slug) {
     row
   );
 
-  // Khi bật bảo vệ mật khẩu sự kiện, ẩn toàn bộ nội dung riêng tư cho đến khi verify-password thành công
   const isPasswordLocked =
     hasEventPassword && rawWeb.passwordProtectSite !== false;
   if (isPasswordLocked) {
@@ -467,7 +471,7 @@ export async function submitPublicRsvp(slug, payload = {}) {
           email: email || null,
           phone: phone || null,
           max_companions: nextMaxCompanions,
-          invite_token: crypto.randomBytes(16).toString("hex"),
+          invite_token: generateSecureGuestToken(),
           rsvp_status: rsvpStatus,
           attending_count: attendingCount,
           dietary_note: dietaryNote,
@@ -476,7 +480,6 @@ export async function submitPublicRsvp(slug, payload = {}) {
         },
       });
 
-  // Ghi lịch sử phản hồi vào bảng rsvp_responses để truy vết audit
   await prisma.rsvp_responses.create({
     data: {
       guest_id: guest.id,
@@ -503,7 +506,6 @@ export async function submitPublicRsvp(slug, payload = {}) {
 
   const current = cfgRow.rsvp_config || {};
   const prevAnswers = Array.isArray(current.answers) ? current.answers : [];
-  // Khử trùng theo guestId hoặc tên không phân biệt hoa thường để tránh đếm đúp
   const dedupedAnswers = prevAnswers.filter(
     (a) =>
       a.guestId !== guest.id &&
@@ -516,7 +518,7 @@ export async function submitPublicRsvp(slug, payload = {}) {
   };
   await upsertFeatureSection(wedding.id, "rsvp_config", nextRsvp);
 
-  return { guest, answer: answerItem };
+  return { guest: sanitizePublicGuest(guest), answer: answerItem };
 }
 
 export async function getPublicContactForm(slug) {
@@ -626,7 +628,7 @@ export async function submitPublicContactForm(slug, payload = {}) {
           phone: phone || null,
           email: email || null,
           wish_message: wishes || null,
-          invite_token: crypto.randomBytes(16).toString("hex"),
+          invite_token: generateSecureGuestToken(),
           rsvp_status: "pending",
         },
       });
@@ -654,5 +656,13 @@ export async function submitPublicContactForm(slug, payload = {}) {
   };
   await upsertFeatureSection(wedding.id, "collect_contacts", nextSection);
 
-  return { guest, submission };
+  return {
+    guest: sanitizePublicGuest(guest),
+    submission: {
+      ...submission,
+      phone: maskPhone(phone),
+      email: maskEmail(email),
+      address: maskAddress(address),
+    },
+  };
 }

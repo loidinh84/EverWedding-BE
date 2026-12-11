@@ -1,11 +1,25 @@
 import { Router } from "express";
 import guestController from "../controllers/guestController.js";
 import { authenticate } from "../middlewares/authMiddleware.js";
+import {
+  noStoreHeaders,
+  publicGuestRateLimiter,
+} from "../middlewares/rateLimitMiddleware.js";
 
 const router = Router();
 
-router.get("/invitation/:token", guestController.getGuestByToken);
-router.patch("/rsvp/:token", guestController.respondRsvp);
+router.use(noStoreHeaders);
+
+router.get(
+  "/invitation/:token",
+  publicGuestRateLimiter,
+  guestController.getGuestByToken
+);
+router.patch(
+  "/rsvp/:token",
+  publicGuestRateLimiter,
+  guestController.respondRsvp
+);
 
 router.use(authenticate);
 

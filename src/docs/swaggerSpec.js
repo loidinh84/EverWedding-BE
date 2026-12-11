@@ -1,0 +1,996 @@
+const swaggerSpec = {
+  openapi: "3.0.3",
+  info: {
+    title: "EverWedding Backend API",
+    version: "0.2.0",
+    description:
+      "Tài liệu OpenAPI 3.0 cho hệ thống quản lý lễ cưới EverWedding (Release v0.2). Toàn bộ API khách mời & cổng công khai tuân thủ rà soát bảo mật dữ liệu cá nhân (PII — Luật Bảo vệ dữ liệu cá nhân 2025): che giấu SĐT/email/địa chỉ và loại bỏ invite_token trên API công khai & vai trò viewer, chống lưu đệm (Cache-Control: no-store), ẩn thông tin nhạy cảm trong log, giới hạn tần suất (Rate Limiting) và xoá dây chuyền PII khi xoá khách mời.",
+  },
+  servers: [
+    {
+      url: "http://localhost:5000",
+      description: "Local Development Server",
+    },
+  ],
+  tags: [
+    { name: "System", description: "Kiểm tra trạng thái hệ thống & tài liệu API" },
+    { name: "Auth", description: "Xác thực JWT, quản lý mật khẩu & RBAC" },
+    {
+      name: "Weddings",
+      description: "Quản lý hồ sơ đám cưới, cộng tác viên, cấu hình tính năng & gửi thư mời HTML",
+    },
+    {
+      name: "Public Wedding",
+      description: "Cổng công khai Website cưới, Thiệp mời, Thu thập liên hệ & Xác nhận RSVP (đã bảo vệ PII)",
+    },
+    {
+      name: "Guests",
+      description: "Quản lý khách mời, phân nhóm, validate SĐT, thống kê & thiệp mời theo token (PII tuân thủ Luật 2025)",
+    },
+    { name: "Uploads", description: "Tải lên, liệt kê và xoá ảnh trên Cloudinary" },
+    { name: "Feedbacks", description: "Gửi góp ý người dùng" },
+  ],
+  components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: "http",
+        scheme: "bearer",
+        bearerFormat: "JWT",
+      },
+    },
+    schemas: {
+      ErrorResponse: {
+        type: "object",
+        properties: {
+          status: { type: "string", example: "fail" },
+          message: { type: "string", example: "Dữ liệu không hợp lệ!" },
+        },
+      },
+      User: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          email: { type: "string", format: "email" },
+          full_name: { type: "string" },
+          role: { type: "string", enum: ["couple", "admin"] },
+          is_active: { type: "boolean" },
+          created_at: { type: "string", format: "date-time" },
+        },
+      },
+      Wedding: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          owner_id: { type: "string", format: "uuid" },
+          title: { type: "string" },
+          bride_name: { type: "string", nullable: true },
+          groom_name: { type: "string", nullable: true },
+          wedding_date: { type: "string", format: "date", nullable: true },
+          venue_name: { type: "string", nullable: true },
+          venue_address: { type: "string", nullable: true },
+          slug: { type: "string" },
+          total_budget: { type: "number" },
+          status: { type: "string", enum: ["draft", "active", "completed"] },
+        },
+      },
+      GuestGroup: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          name: { type: "string", example: "Nhà cô dâu" },
+          side: { type: "string", enum: ["groom", "bride", "both"] },
+        },
+      },
+      Guest: {
+        type: "object",
+        description:
+          "Bản ghi khách mời đầy đủ (chỉ trả nguyên vẹn SĐT/email/invite_token cho admin, chủ sự kiện hoặc cộng tác viên editor; vai trò viewer nhận bản đã che giấu PII).",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          group_id: { type: "string", format: "uuid", nullable: true },
+          full_name: { type: "string", example: "Nguyễn Thị Lan" },
+          phone: { type: "string", nullable: true, example: "0909123456" },
+          email: { type: "string", format: "email", nullable: true },
+          max_companions: { type: "integer", minimum: 0, maximum: 10 },
+          invite_token: {
+            type: "string",
+            description: "Token 64 ký tự hex (bị ẩn đối với viewer và API công khai)",
+          },
+          rsvp_status: {
+            type: "string",
+            enum: ["pending", "accepted", "attending", "declined"],
+          },
+          attending_count: { type: "integer", minimum: 0 },
+          dietary_note: { type: "string", nullable: true },
+          wish_message: { type: "string", nullable: true },
+          responded_at: { type: "string", format: "date-time", nullable: true },
+          guest_groups: { $ref: "#/components/schemas/GuestGroup" },
+        },
+      },
+      PublicGuestMasked: {
+        type: "object",
+        description:
+          "Bản ghi khách mời đã tối thiểu hoá & che giấu PII theo Luật Bảo vệ dữ liệu cá nhân 2025 (SĐT và email được che giấu, không trả invite_token).",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          group_id: { type: "string", format: "uuid", nullable: true },
+          full_name: { type: "string", example: "Nguyễn Thị Lan" },
+          phone: { type: "string", nullable: true, example: "090****456" },
+          email: { type: "string", nullable: true, example: "la***@example.com" },
+          max_companions: { type: "integer" },
+          rsvp_status: { type: "string", enum: ["pending", "accepted", "declined"] },
+          attending_count: { type: "integer" },
+          dietary_note: { type: "string", nullable: true },
+          wish_message: { type: "string", nullable: true },
+          responded_at: { type: "string", format: "date-time", nullable: true },
+        },
+      },
+      GuestStats: {
+        type: "object",
+        properties: {
+          totalGuests: { type: "integer" },
+          attendingGuests: { type: "integer" },
+          declinedGuests: { type: "integer" },
+          pendingGuests: { type: "integer" },
+          totalAttendeesCount: { type: "integer" },
+        },
+      },
+      SendEmailPayload: {
+        type: "object",
+        properties: {
+          recipients: {
+            oneOf: [
+              { type: "array", items: { type: "string", format: "email" } },
+              { type: "string", example: "a@example.com, b@example.com" },
+            ],
+            description:
+              "Nếu bỏ trống sẽ tự gom & khử trùng email hợp lệ từ bảng guests và collect_contacts.",
+          },
+          senderName: { type: "string", example: "Minh & Hoa" },
+          subject: { type: "string", example: "Thiệp mời dự tiệc cưới" },
+          headline: { type: "string" },
+          body: { type: "string" },
+          buttonText: { type: "string", example: "Mở thiệp & xác nhận RSVP" },
+          ctaUrl: { type: "string", format: "uri" },
+        },
+      },
+      UploadImageResult: {
+        type: "object",
+        properties: {
+          url: { type: "string", format: "uri" },
+          publicId: { type: "string" },
+          width: { type: "integer" },
+          height: { type: "integer" },
+          format: { type: "string" },
+          bytes: { type: "integer" },
+        },
+      },
+    },
+  },
+  paths: {
+    "/api/health": {
+      get: {
+        tags: ["System"],
+        summary: "Kiểm tra kết nối API & Neon PostgreSQL",
+        responses: {
+          200: { description: "API hoạt động bình thường" },
+          500: { description: "Lỗi kết nối cơ sở dữ liệu" },
+        },
+      },
+    },
+    "/api/docs.json": {
+      get: {
+        tags: ["System"],
+        summary: "Lấy tài liệu OpenAPI 3.0.3 dạng JSON",
+        responses: {
+          200: { description: "Đặc tả OpenAPI 3.0.3 JSON" },
+        },
+      },
+    },
+    "/api/auth/register": {
+      post: {
+        tags: ["Auth"],
+        summary: "Đăng ký tài khoản mới",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["email", "password", "full_name"],
+                properties: {
+                  email: { type: "string", format: "email" },
+                  password: { type: "string", minLength: 6 },
+                  full_name: { type: "string", minLength: 2 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Đăng ký thành công, trả về user & JWT token" },
+          400: { description: "Dữ liệu không hợp lệ" },
+          409: { description: "Email đã tồn tại" },
+        },
+      },
+    },
+    "/api/auth/login": {
+      post: {
+        tags: ["Auth"],
+        summary: "Đăng nhập bằng email & mật khẩu",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["email", "password"],
+                properties: {
+                  email: { type: "string", format: "email" },
+                  password: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Đăng nhập thành công" },
+          401: { description: "Sai thông tin đăng nhập" },
+        },
+      },
+    },
+    "/api/auth/me": {
+      get: {
+        tags: ["Auth"],
+        summary: "Lấy thông tin tài khoản hiện tại",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: { description: "Thông tin người dùng đang đăng nhập" },
+          401: { description: "Chưa đăng nhập hoặc token hết hạn" },
+        },
+      },
+    },
+    "/api/auth/change-password": {
+      patch: {
+        tags: ["Auth"],
+        summary: "Đổi mật khẩu tài khoản",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["currentPassword", "newPassword"],
+                properties: {
+                  currentPassword: { type: "string" },
+                  newPassword: { type: "string", minLength: 6 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Đổi mật khẩu thành công" },
+          400: { description: "Mật khẩu cũ không đúng hoặc mật khẩu mới yếu" },
+        },
+      },
+    },
+    "/api/auth/forgot-password": {
+      post: {
+        tags: ["Auth"],
+        summary: "Yêu cầu khôi phục mật khẩu",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["email"],
+                properties: { email: { type: "string", format: "email" } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Đã xử lý yêu cầu đặt lại mật khẩu" },
+        },
+      },
+    },
+    "/api/auth/reset-password": {
+      post: {
+        tags: ["Auth"],
+        summary: "Đặt lại mật khẩu mới bằng reset token",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["token", "newPassword"],
+                properties: {
+                  token: { type: "string" },
+                  newPassword: { type: "string", minLength: 6 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Đặt lại mật khẩu thành công" },
+          400: { description: "Token không hợp lệ hoặc đã hết hạn" },
+        },
+      },
+    },
+    "/api/weddings": {
+      get: {
+        tags: ["Weddings"],
+        summary: "Danh sách hồ sơ đám cưới (sở hữu hoặc là cộng tác viên)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "status", in: "query", schema: { type: "string" } },
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 10 } },
+        ],
+        responses: {
+          200: { description: "Danh sách hồ sơ đám cưới & phân trang" },
+        },
+      },
+      post: {
+        tags: ["Weddings"],
+        summary: "Tạo hồ sơ đám cưới mới",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  title: { type: "string" },
+                  bride_name: { type: "string" },
+                  groom_name: { type: "string" },
+                  wedding_date: { type: "string", format: "date" },
+                  venue_name: { type: "string" },
+                  venue_address: { type: "string" },
+                  slug: { type: "string" },
+                  total_budget: { type: "number" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Tạo hồ sơ đám cưới thành công" },
+        },
+      },
+    },
+    "/api/weddings/{id}": {
+      get: {
+        tags: ["Weddings"],
+        summary: "Chi tiết hồ sơ đám cưới",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Chi tiết hồ sơ đám cưới" },
+          403: { description: "Không có quyền truy cập" },
+          404: { description: "Không tìm thấy hồ sơ" },
+        },
+      },
+      patch: {
+        tags: ["Weddings"],
+        summary: "Cập nhật hồ sơ đám cưới (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Cập nhật thành công" },
+          403: { description: "Không có quyền chỉnh sửa" },
+        },
+      },
+      delete: {
+        tags: ["Weddings"],
+        summary: "Xoá hồ sơ đám cưới (owner/admin)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Đã xoá hồ sơ đám cưới" },
+        },
+      },
+    },
+    "/api/weddings/{id}/members": {
+      get: {
+        tags: ["Weddings"],
+        summary: "Danh sách chủ sở hữu & cộng tác viên",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Danh sách thành viên" } },
+      },
+      post: {
+        tags: ["Weddings"],
+        summary: "Mời cộng tác viên (editor hoặc viewer)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["email"],
+                properties: {
+                  email: { type: "string", format: "email" },
+                  role: { type: "string", enum: ["editor", "viewer"], default: "editor" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Đã mời cộng tác viên" },
+          409: { description: "Đã là cộng tác viên" },
+        },
+      },
+    },
+    "/api/weddings/{id}/members/{userId}": {
+      delete: {
+        tags: ["Weddings"],
+        summary: "Gỡ quyền cộng tác viên",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "userId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã gỡ quyền cộng tác viên" } },
+      },
+    },
+    "/api/weddings/{id}/features": {
+      get: {
+        tags: ["Weddings"],
+        summary: "Lấy toàn bộ 7 mục cấu hình tính năng cưới",
+        description:
+          "Vai trò viewer sẽ tự động nhận bản đã che giấu PII trong collect_contacts (SĐT, email, địa chỉ, inviteToken) và ẩn mật khẩu sự kiện/RSVP.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Dữ liệu 7 mục cấu hình tính năng" } },
+      },
+    },
+    "/api/weddings/{id}/features/{section}": {
+      patch: {
+        tags: ["Weddings"],
+        summary: "Cập nhật một mục cấu hình tính năng cưới (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          {
+            name: "section",
+            in: "path",
+            required: true,
+            schema: {
+              type: "string",
+              enum: [
+                "website_config",
+                "collect_contacts",
+                "rsvp_config",
+                "messaging_config",
+                "travel_config",
+                "stationery_config",
+                "registry_config",
+              ],
+            },
+          },
+        ],
+        responses: {
+          200: { description: "Đã lưu cấu hình" },
+          400: { description: "Section không hợp lệ" },
+          403: { description: "Viewer không có quyền chỉnh sửa" },
+        },
+      },
+    },
+    "/api/weddings/{id}/send-email": {
+      post: {
+        tags: ["Weddings"],
+        summary: "Gửi thư mời HTML cá nhân hoá qua Gmail SMTP (Nodemailer)",
+        description:
+          "Gửi tách biệt từng email theo từng khách mời (tránh lộ danh sách email qua trường To/CC), thoát mã HTML chống XSS, tự gắn link RSVP cá nhân và che giấu email khi ghi nhận audit_logs.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/SendEmailPayload" },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Đã gửi email thành công" },
+          400: { description: "Không có địa chỉ email hợp lệ" },
+          403: { description: "Viewer hoặc người ngoài không có quyền gửi" },
+          502: { description: "Lỗi kết nối SMTP" },
+        },
+      },
+    },
+    "/api/weddings/public/site/{slug}": {
+      get: {
+        tags: ["Public Wedding"],
+        summary: "Xem Website cưới công khai theo slug",
+        description:
+          "Ẩn mật khẩu sự kiện/RSVP, ẩn danh sách guestList/submissions/answers công khai; nếu bật khoá mật khẩu sẽ chỉ trả trạng thái locked: true.",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          200: { description: "Dữ liệu trang cưới công khai" },
+          404: { description: "Không tìm thấy trang đám cưới" },
+          429: { description: "Vượt giới hạn tần suất yêu cầu" },
+        },
+      },
+    },
+    "/api/weddings/public/site/{slug}/verify-password": {
+      post: {
+        tags: ["Public Wedding"],
+        summary: "Xác thực mật khẩu Website cưới công khai",
+        description: "Áp dụng giới hạn tối đa 15 lần thử / 15 phút theo IP để chống dò mật khẩu.",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["password"],
+                properties: { password: { type: "string" } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Xác thực thành công và mở khoá nội dung" },
+          401: { description: "Mật khẩu không chính xác" },
+          429: { description: "Thử quá nhiều lần" },
+        },
+      },
+    },
+    "/api/weddings/public/invitation": {
+      get: {
+        tags: ["Public Wedding"],
+        summary: "Tải thông tin thiệp cưới công khai theo weddingId hoặc slug",
+        parameters: [
+          { name: "weddingId", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "slug", in: "query", schema: { type: "string" } },
+        ],
+        responses: {
+          200: { description: "Thông tin thiệp cưới công khai" },
+          400: { description: "Thiếu tham số hoặc UUID không hợp lệ" },
+          404: { description: "Không tìm thấy thiệp cưới" },
+        },
+      },
+    },
+    "/api/weddings/public/contact/{slug}": {
+      get: {
+        tags: ["Public Wedding"],
+        summary: "Lấy biểu mẫu thu thập liên hệ công khai (ẩn PII khách đã gửi)",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          200: { description: "Thông tin biểu mẫu thu thập liên hệ" },
+          404: { description: "Không tìm thấy hồ sơ đám cưới" },
+        },
+      },
+      post: {
+        tags: ["Public Wedding"],
+        summary: "Khách tự gửi thông tin liên hệ",
+        description:
+          "Validate & chuẩn hoá SĐT/email, đồng bộ bảng guests. Phản hồi công khai trả bản guest & submission đã che giấu SĐT/email/địa chỉ và không trả invite_token.",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["name"],
+                properties: {
+                  name: { type: "string" },
+                  phone: { type: "string" },
+                  email: { type: "string", format: "email" },
+                  address: { type: "string" },
+                  wishes: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Gửi thông tin liên hệ thành công (PII trong phản hồi được che giấu)" },
+          400: { description: "Thiếu tên hoặc SĐT/email sai định dạng" },
+          403: { description: "Link thu thập liên hệ đang đóng" },
+          429: { description: "Vượt giới hạn tần suất" },
+        },
+      },
+    },
+    "/api/weddings/public/rsvp/{slug}": {
+      get: {
+        tags: ["Public Wedding"],
+        summary: "Lấy cấu hình cổng xác nhận RSVP công khai",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          200: { description: "Cấu hình RSVP (đã ẩn rsvpPassword và answers)" },
+          404: { description: "Không tìm thấy hồ sơ đám cưới" },
+        },
+      },
+      post: {
+        tags: ["Public Wedding"],
+        summary: "Khách xác nhận tham dự RSVP công khai theo slug",
+        description:
+          "Kiểm tra trạng thái mở cổng, hạn chót RSVP, mật khẩu RSVP và tuỳ chọn chỉ nhận khách có sẵn trong danh sách. Phản hồi trả bản guest đã che giấu PII và không trả invite_token để chống lộ dữ liệu khách khác.",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["guestName"],
+                properties: {
+                  guestName: { type: "string" },
+                  email: { type: "string", format: "email" },
+                  phone: { type: "string" },
+                  attending: { type: "boolean", default: true },
+                  companions: { type: "integer", minimum: 0, maximum: 10 },
+                  meal: { type: "string" },
+                  allergy: { type: "string" },
+                  note: { type: "string" },
+                  password: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Xác nhận RSVP thành công" },
+          400: { description: "Dữ liệu không hợp lệ" },
+          401: { description: "Sai mật khẩu RSVP" },
+          403: { description: "Cổng RSVP đóng, quá hạn hoặc ngoài danh sách mời" },
+          429: { description: "Vượt giới hạn tần suất" },
+        },
+      },
+    },
+    "/api/guests/invitation/{token}": {
+      get: {
+        tags: ["Guests"],
+        summary: "Tra cứu thiệp mời cá nhân theo token mời riêng (Public, đã bảo vệ PII)",
+        description:
+          "Trả thông tin thiệp & khách mời đã tối thiểu hoá PII (che giấu SĐT/email, không trả invite_token, đặt Cache-Control: no-store, Referrer-Policy: no-referrer, và ẩn token trong log server).",
+        parameters: [
+          { name: "token", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          200: {
+            description: "Thông tin thiệp mời đã che giấu PII",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    status: { type: "string", example: "success" },
+                    data: {
+                      type: "object",
+                      properties: {
+                        guest: { $ref: "#/components/schemas/PublicGuestMasked" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          400: { description: "Định dạng token mời không hợp lệ" },
+          404: { description: "Không tìm thấy thiệp mời" },
+          429: { description: "Vượt giới hạn tần suất" },
+        },
+      },
+    },
+    "/api/guests/rsvp/{token}": {
+      patch: {
+        tags: ["Guests"],
+        summary: "Khách mời xác nhận tham dự RSVP theo token mời riêng (Public, đã bảo vệ PII)",
+        description:
+          "Kiểm tra giới hạn max_companions + 1, lưu lịch sử vào rsvp_responses và trả về dữ liệu khách mời đã che giấu PII.",
+        parameters: [
+          { name: "token", in: "path", required: true, schema: { type: "string" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["rsvp_status"],
+                properties: {
+                  rsvp_status: { type: "string", enum: ["accepted", "attending", "declined"] },
+                  attending_count: { type: "integer", minimum: 0, maximum: 20 },
+                  dietary_note: { type: "string", maxLength: 255 },
+                  wish_message: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Xác nhận RSVP thành công (PII được che giấu)" },
+          400: { description: "Token sai định dạng hoặc vượt quá số người cho phép" },
+          404: { description: "Không tìm thấy thiệp mời" },
+          429: { description: "Vượt giới hạn tần suất" },
+        },
+      },
+    },
+    "/api/guests/stats": {
+      get: {
+        tags: ["Guests"],
+        summary: "Thống kê tổng quan khách mời theo trạng thái RSVP",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: {
+            description: "Số liệu thống kê khách mời",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/GuestStats" },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/guests/groups": {
+      get: {
+        tags: ["Guests"],
+        summary: "Danh sách nhóm khách mời của đám cưới",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Danh sách nhóm khách mời" } },
+      },
+      post: {
+        tags: ["Guests"],
+        summary: "Tạo nhóm khách mời mới (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "name"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  name: { type: "string", maxLength: 100 },
+                  side: { type: "string", enum: ["groom", "bride", "both"], default: "both" },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Tạo nhóm thành công" } },
+      },
+    },
+    "/api/guests/groups/{groupId}": {
+      patch: {
+        tags: ["Guests"],
+        summary: "Cập nhật nhóm khách mời",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "groupId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật nhóm thành công" } },
+      },
+      delete: {
+        tags: ["Guests"],
+        summary: "Xoá nhóm khách mời (tự gỡ group_id trên khách về null)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "groupId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Xoá nhóm thành công" } },
+      },
+    },
+    "/api/guests": {
+      get: {
+        tags: ["Guests"],
+        summary: "Danh sách khách mời (lọc nhóm/RSVP, tìm kiếm, phân trang)",
+        description:
+          "Áp dụng phân quyền tối thiểu theo Luật 2025: cộng tác viên viewer nhận danh sách đã che giấu SĐT/email và không kèm invite_token.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "group_id", in: "query", schema: { type: "string", format: "uuid" } },
+          {
+            name: "rsvp_status",
+            in: "query",
+            schema: { type: "string", enum: ["pending", "accepted", "attending", "declined"] },
+          },
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 20, maximum: 100 } },
+        ],
+        responses: { 200: { description: "Danh sách khách mời & phân trang" } },
+      },
+      post: {
+        tags: ["Guests"],
+        summary: "Thêm khách mời mới (validate SĐT & sinh invite_token 64 hex)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "full_name"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  full_name: { type: "string", maxLength: 100 },
+                  phone: { type: "string", nullable: true },
+                  email: { type: "string", format: "email", nullable: true },
+                  group_id: { type: "string", format: "uuid", nullable: true },
+                  max_companions: { type: "integer", minimum: 0, maximum: 10, default: 0 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Tạo khách mời thành công" },
+          400: { description: "Dữ liệu hoặc SĐT không hợp lệ" },
+          403: { description: "Viewer không có quyền tạo khách mời" },
+        },
+      },
+    },
+    "/api/guests/{id}": {
+      get: {
+        tags: ["Guests"],
+        summary: "Chi tiết khách mời (viewer nhận bản đã che giấu PII)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Thông tin khách mời" },
+          404: { description: "Không tìm thấy khách mời" },
+        },
+      },
+      put: {
+        tags: ["Guests"],
+        summary: "Cập nhật thông tin khách mời (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật khách mời thành công" } },
+      },
+      delete: {
+        tags: ["Guests"],
+        summary: "Xoá khách mời & xoá dây chuyền PII (Quyền xoá dữ liệu — Luật 2025)",
+        description:
+          "Xoá bản ghi khách mời (cascade rsvp_responses), đồng thời làm sạch PII tương ứng khỏi wedding_feature_configs (collect_contacts & rsvp_config) và ghi vết ẩn danh DELETE_GUEST_PII trong audit_logs.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá khách mời và làm sạch PII liên quan" } },
+      },
+    },
+    "/api/uploads/images": {
+      get: {
+        tags: ["Uploads"],
+        summary: "Liệt kê ảnh theo thư mục trên Cloudinary",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "folder", in: "query", schema: { type: "string", default: "everweb/images" } },
+        ],
+        responses: { 200: { description: "Danh sách ảnh Cloudinary" } },
+      },
+    },
+    "/api/uploads/image": {
+      post: {
+        tags: ["Uploads"],
+        summary: "Tải lên 1 ảnh (JPG/PNG/WEBP/GIF, tối đa 5MB)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "multipart/form-data": {
+              schema: {
+                type: "object",
+                required: ["image"],
+                properties: {
+                  image: { type: "string", format: "binary" },
+                  folder: { type: "string", default: "everweb/general" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Tải ảnh lên thành công" },
+          400: { description: "Sai định dạng hoặc vượt quá 5MB" },
+        },
+      },
+      delete: {
+        tags: ["Uploads"],
+        summary: "Xoá ảnh trên Cloudinary theo publicId",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["publicId"],
+                properties: { publicId: { type: "string" } },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Đã xoá ảnh trên Cloudinary" } },
+      },
+    },
+    "/api/feedbacks": {
+      post: {
+        tags: ["Feedbacks"],
+        summary: "Gửi góp ý người dùng",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["category", "message"],
+                properties: {
+                  category: { type: "string" },
+                  message: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Gửi góp ý thành công" },
+          400: { description: "Thiếu loại góp ý hoặc nội dung" },
+        },
+      },
+    },
+  },
+};
+
+export default swaggerSpec;

@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import prisma from "../config/db.js";
 import AppError from "../utils/AppError.js";
+import { maskEmail } from "../utils/piiSanitizer.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -68,7 +69,6 @@ export async function sendWeddingEmail({
     );
   }
 
-  // Luôn truy vấn danh sách khách trong DB để cá nhân hóa tên & đường dẫn RSVP riêng (invite_token)
   const dbGuests = await prisma.guests.findMany({
     where: { wedding_id: wedding.id },
     select: {
@@ -186,7 +186,6 @@ export async function sendWeddingEmail({
   const failedRecipients = [];
   let personalizedCount = 0;
 
-  // Gửi riêng từng email cho từng khách mời để bảo mật danh sách email & cá nhân hóa link RSVP
   for (const recipientEmail of targetEmails) {
     const guest = guestByEmail.get(recipientEmail) || null;
     const guestName = guest?.fullName || "";
@@ -209,7 +208,6 @@ export async function sendWeddingEmail({
       personalizedCount += 1;
     }
 
-    // Nếu ctaUrl đang trống hoặc trỏ chung /invitation chưa gắn token/slug, ưu tiên link thiệp cá nhân
     const isGenericInvitationUrl =
       baseCtaUrl && /\/invitation\/?$/i.test(baseCtaUrl);
     const effectiveCtaUrl =
@@ -305,7 +303,6 @@ export async function sendWeddingEmail({
     }
   }
 
-  // Ghi nhận audit log gửi thư vào bảng audit_logs (EW-54)
   let auditLogId = null;
   try {
     const auditRecord = await prisma.audit_logs.create({
@@ -321,8 +318,11 @@ export async function sendWeddingEmail({
           sentCount: sentRecipients.length,
           failedCount: failedRecipients.length,
           personalizedCount,
-          recipients: sentRecipients,
-          failedRecipients,
+          recipients: sentRecipients.map(maskEmail),
+          failedRecipients: failedRecipients.map((item) => ({
+            email: maskEmail(item.email),
+            error: item.error,
+          })),
           ctaUrl: baseCtaUrl || null,
           sentAt: new Date().toISOString(),
         },
