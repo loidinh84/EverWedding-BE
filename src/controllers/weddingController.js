@@ -1,7 +1,12 @@
 import weddingService from "../services/weddingService.js";
 import weddingFeatureService from "../services/weddingFeatureService.js";
 import {
+  getPublicContactForm as getPublicContactFormService,
+  getPublicInvitation as getPublicInvitationService,
+  getPublicRsvpForm as getPublicRsvpFormService,
   getPublicWeddingSite as getPublicWeddingSiteService,
+  submitPublicContactForm as submitPublicContactFormService,
+  submitPublicRsvp as submitPublicRsvpService,
   verifyPublicSitePassword as verifyPublicSitePasswordService,
 } from "../services/publicWeddingService.js";
 
@@ -148,6 +153,38 @@ const weddingController = {
     }
   },
 
+  async sendEmail(req, res, next) {
+    try {
+      const result = await weddingFeatureService.sendWeddingEmail(
+        req.params.id,
+        req.body,
+        req.user
+      );
+      res.status(200).json({
+        status: "success",
+        message: `Đã gửi email thành công tới ${result.sentCount} địa chỉ`,
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async getPublicInvitation(req, res, next) {
+    try {
+      const data = await getPublicInvitationService({
+        weddingId: req.query?.weddingId,
+        slug: req.query?.slug,
+      });
+      res.status(200).json({
+        status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async getPublicWeddingSite(req, res, next) {
     try {
       const data = await getPublicWeddingSiteService(req.params.slug);
@@ -168,6 +205,59 @@ const weddingController = {
       );
       res.status(200).json({
         status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async getPublicContactForm(req, res, next) {
+    try {
+      const data = await getPublicContactFormService(req.params.slug);
+      res.status(200).json({
+        status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async submitPublicContactForm(req, res, next) {
+    try {
+      const data = await submitPublicContactFormService(
+        req.params.slug,
+        req.body
+      );
+      res.status(201).json({
+        status: "success",
+        message: "Đã gửi thông tin liên hệ thành công!",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async getPublicRsvpForm(req, res, next) {
+    try {
+      const data = await getPublicRsvpFormService(req.params.slug);
+      res.status(200).json({
+        status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async submitPublicRsvp(req, res, next) {
+    try {
+      const data = await submitPublicRsvpService(req.params.slug, req.body);
+      res.status(201).json({
+        status: "success",
+        message: "Đã xác nhận tham dự (RSVP) thành công!",
         data,
       });
     } catch (err) {

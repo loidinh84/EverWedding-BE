@@ -5,6 +5,8 @@ import {
   DEFAULT_FEATURE_DATA,
   FEATURE_SECTIONS,
 } from "../constants/featureDefaults.js";
+import { sendWeddingEmail as sendWeddingEmailInternal } from "./emailService.js";
+import { sanitizeFeaturesForViewer } from "../utils/piiSanitizer.js";
 
 export { FEATURE_SECTIONS, DEFAULT_FEATURE_DATA };
 
@@ -14,7 +16,7 @@ async function assertWeddingAccess(weddingId, user, { requireWrite = false } = {
     throw new AppError("Không tìm thấy hồ sơ đám cưới", 404);
   }
   if (user?.role === "admin" || wedding.owner_id === user?.id) {
-    return wedding;
+    return { wedding, isViewer: false };
   }
   const member = await prisma.wedding_members.findUnique({
     where: {
@@ -27,13 +29,14 @@ async function assertWeddingAccess(weddingId, user, { requireWrite = false } = {
   if (!member) {
     throw new AppError("Bạn không có quyền truy cập hồ sơ đám cưới này", 403);
   }
-  if (requireWrite && member.member_role === "viewer") {
+  const isViewer = member.member_role === "viewer";
+  if (requireWrite && isViewer) {
     throw new AppError(
       "Tài khoản cộng tác viên chỉ có quyền xem, không thể chỉnh sửa cấu hình sự kiện",
       403
     );
   }
-  return wedding;
+  return { wedding, isViewer };
 }
 
 function mergeWithDefaults(row = {}) {
@@ -50,7 +53,7 @@ function mergeWithDefaults(row = {}) {
 
 const weddingFeatureService = {
   async getFeatures(weddingId, user) {
-    await assertWeddingAccess(weddingId, user);
+    const { isViewer } = await assertWeddingAccess(weddingId, user);
 
     const rows = await prisma.$queryRaw`
       SELECT wedding_id, website_config, collect_contacts, rsvp_config,
@@ -61,7 +64,8 @@ const weddingFeatureService = {
     `;
 
     if (rows.length > 0) {
-      return mergeWithDefaults(rows[0]);
+      const merged = mergeWithDefaults(rows[0]);
+      return isViewer ? sanitizeFeaturesForViewer(merged) : merged;
     }
 
     await prisma.$executeRaw`
@@ -81,7 +85,9 @@ const weddingFeatureService = {
       ON CONFLICT (wedding_id) DO NOTHING
     `;
 
-    return DEFAULT_FEATURE_DATA;
+    return isViewer
+      ? sanitizeFeaturesForViewer(DEFAULT_FEATURE_DATA)
+      : DEFAULT_FEATURE_DATA;
   },
 
   async updateFeatureSection(weddingId, section, payload, user) {
@@ -109,6 +115,19 @@ const weddingFeatureService = {
       ...current,
       [section]: nextSectionData,
     };
+  },
+
+  async sendWeddingEmail(weddingId, payload = {}, user) {
+    const { wedding } = await assertWeddingAccess(weddingId, user, {
+      requireWrite: true,
+    });
+    const features = await this.getFeatures(weddingId, user);
+    return sendWeddingEmailInternal({
+      wedding,
+      features,
+      payload,
+      actorId: user?.id || null,
+    });
   },
 };
 
