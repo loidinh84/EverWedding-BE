@@ -1,0 +1,417 @@
+import prisma from "../config/db.js";
+import tableRepository from "../repositories/tableRepository.js";
+import { sanitizeGuestForViewer } from "../utils/piiSanitizer.js";
+import AppError from "../utils/AppError.js";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const assertValidUuid = (id, label = "ID") => {
+  if (!id || !UUID_REGEX.test(String(id))) {
+    throw new AppError(`${label} không hợp lệ!`, 400);
+  }
+};
+
+const assertWeddingAccess = async (
+  weddingId,
+  user,
+  { requireWrite = false } = {}
+) => {
+  assertValidUuid(weddingId, "Thông tin đám cưới");
+
+  const wedding = await prisma.weddings.findUnique({
+    where: { id: weddingId },
+    include: {
+      wedding_members: {
+        select: { user_id: true, member_role: true },
+      },
+    },
+  });
+
+  if (!wedding) {
+    throw new AppError("Không tìm thấy thông tin đám cưới!", 404);
+  }
+
+  if (user?.role === "admin") {
+    return { isAdmin: true, isOwner: false, isViewer: false };
+  }
+
+  const isOwner = wedding.owner_id === user?.id;
+  const member = wedding.wedding_members.find((m) => m.user_id === user?.id);
+
+  if (!isOwner && !member) {
+    throw new AppError(
+      "Bạn không có quyền quản trị sơ đồ bàn tiệc của đám cưới này!",
+      403
+    );
+  }
+
+  const isViewer = !isOwner && member?.member_role === "viewer";
+
+  if (requireWrite && isViewer) {
+    throw new AppError(
+      "Tài khoản cộng tác viên chỉ có quyền xem, không thể chỉnh sửa bàn tiệc & chỗ ngồi!",
+      403
+    );
+  }
+
+  return { isAdmin: false, isOwner, isViewer };
+};
+
+const formatTable = (table, { isViewer = false } = {}) => {
+  const assignments = (table.seat_assignments || []).map((item) => ({
+    ...item,
+    guests:
+      isViewer && item.guests
+        ? sanitizeGuestForViewer(item.guests)
+        : item.guests,
+  }));
+
+  const occupiedSeats = assignments.reduce(
+    (sum, item) => sum + (item.seat_count || 0),
+    0
+  );
+
+  return {
+    ...table,
+    seat_assignments: assignments,
+    occupiedSeats,
+    availableSeats: Math.max(0, table.capacity - occupiedSeats),
+  };
+};
+
+const tableService = {
+  async getTables(weddingId, user) {
+    const access = await assertWeddingAccess(weddingId, user);
+    const tables = await tableRepository.findAllByWedding(weddingId);
+    return tables.map((table) => formatTable(table, access));
+  },
+
+  async getTableById(tableId, user) {
+    assertValidUuid(tableId, "ID bàn tiệc");
+    const table = await tableRepository.findById(tableId);
+    if (!table) {
+      throw new AppError("Không tìm thấy bàn tiệc!", 404);
+    }
+
+    const access = await assertWeddingAccess(table.wedding_id, user);
+    return formatTable(table, access);
+  },
+
+  async createTable(weddingId, tableData, user) {
+    await assertWeddingAccess(weddingId, user, { requireWrite: true });
+
+    const duplicate = await tableRepository.findByWeddingAndName(
+      weddingId,
+      tableData.name
+    );
+    if (duplicate) {
+      throw new AppError("Tên bàn này đã tồn tại trong sự kiện!", 409);
+    }
+
+    const created = await tableRepository.create({
+      wedding_id: weddingId,
+      name: tableData.name,
+      capacity: tableData.capacity,
+      shape: tableData.shape || "round",
+      pos_x: tableData.pos_x ?? 0,
+      pos_y: tableData.pos_y ?? 0,
+    });
+
+    return formatTable(created);
+  },
+
+  async updateTable(tableId, updateData, user) {
+    assertValidUuid(tableId, "ID bàn tiệc");
+    const existing = await tableRepository.findById(tableId);
+    if (!existing) {
+      throw new AppError("Không tìm thấy bàn tiệc!", 404);
+    }
+
+    await assertWeddingAccess(existing.wedding_id, user, {
+      requireWrite: true,
+    });
+
+    if (
+      updateData.name &&
+      updateData.name.toLowerCase() !== existing.name.toLowerCase()
+    ) {
+      const duplicate = await tableRepository.findByWeddingAndName(
+        existing.wedding_id,
+        updateData.name
+      );
+      if (duplicate && duplicate.id !== tableId) {
+        throw new AppError("Tên bàn này đã tồn tại trong sự kiện!", 409);
+      }
+    }
+
+    if (updateData.capacity !== undefined) {
+      const occupied = await tableRepository.getOccupiedSeats(tableId);
+      if (updateData.capacity < occupied) {
+        throw new AppError(
+          `Sức chứa mới (${updateData.capacity}) không thể nhỏ hơn số ghế đang sử dụng (${occupied})!`,
+          400
+        );
+      }
+    }
+
+    const updated = await tableRepository.update(tableId, updateData);
+    return formatTable(updated);
+  },
+
+  async updateTablePositions(weddingId, positions, user) {
+    await assertWeddingAccess(weddingId, user, { requireWrite: true });
+
+    const ids = Array.from(new Set(positions.map((p) => p.id)));
+    const existingTables = await prisma.tables.findMany({
+      where: {
+        wedding_id: weddingId,
+        id: { in: ids },
+      },
+      select: { id: true },
+    });
+
+    if (existingTables.length !== ids.length) {
+      throw new AppError(
+        "Một hoặc nhiều bàn không tồn tại hoặc không thuộc đám cưới này!",
+        404
+      );
+    }
+
+    const updated = await tableRepository.updatePositions(positions);
+    return updated.map((table) => formatTable(table));
+  },
+
+  async deleteTable(tableId, user) {
+    assertValidUuid(tableId, "ID bàn tiệc");
+    const existing = await tableRepository.findById(tableId);
+    if (!existing) {
+      throw new AppError("Không tìm thấy bàn tiệc!", 404);
+    }
+
+    await assertWeddingAccess(existing.wedding_id, user, {
+      requireWrite: true,
+    });
+
+    await tableRepository.delete(tableId);
+    return { id: tableId, message: "Xóa bàn tiệc thành công." };
+  },
+
+  async assignSeat(tableId, { guest_id, seat_count, move = false }, user) {
+    assertValidUuid(tableId, "ID bàn tiệc");
+    assertValidUuid(guest_id, "ID khách mời");
+
+    const table = await tableRepository.findById(tableId);
+    if (!table) {
+      throw new AppError("Không tìm thấy bàn tiệc!", 404);
+    }
+
+    await assertWeddingAccess(table.wedding_id, user, { requireWrite: true });
+
+    const guest = await prisma.guests.findUnique({
+      where: { id: guest_id },
+      select: {
+        id: true,
+        wedding_id: true,
+        attending_count: true,
+      },
+    });
+
+    if (!guest) {
+      throw new AppError("Không tìm thấy khách mời!", 404);
+    }
+
+    if (guest.wedding_id !== table.wedding_id) {
+      throw new AppError("Khách mời không thuộc hồ sơ đám cưới này!", 400);
+    }
+
+    const effectiveSeatCount =
+      seat_count !== undefined
+        ? seat_count
+        : guest.attending_count > 0
+          ? guest.attending_count
+          : 1;
+
+    const existingAssignment =
+      await tableRepository.findAssignmentByGuestId(guest_id);
+
+    if (existingAssignment) {
+      if (existingAssignment.table_id === tableId) {
+        throw new AppError("Khách mời này đã được xếp vào bàn này rồi!", 409);
+      }
+      if (!move) {
+        throw new AppError(
+          `Khách mời này đã được xếp ở bàn "${existingAssignment.tables?.name || ""}". Vui lòng chuyển bàn hoặc gỡ chỗ trước!`,
+          409
+        );
+      }
+    }
+
+    const occupiedSeats = await tableRepository.getOccupiedSeats(tableId);
+    const availableSeats = Math.max(0, table.capacity - occupiedSeats);
+
+    if (effectiveSeatCount > availableSeats) {
+      throw new AppError(
+        `Bàn "${table.name}" không đủ chỗ trống (còn ${availableSeats} ghế, cần ${effectiveSeatCount} ghế)!`,
+        400
+      );
+    }
+
+    const assignment = existingAssignment
+      ? await tableRepository.updateAssignment(existingAssignment.id, {
+          table_id: tableId,
+          seat_count: effectiveSeatCount,
+        })
+      : await tableRepository.createAssignment({
+          table_id: tableId,
+          guest_id,
+          seat_count: effectiveSeatCount,
+        });
+
+    const newOccupied = occupiedSeats + effectiveSeatCount;
+    return {
+      assignment,
+      tableStats: {
+        tableId,
+        capacity: table.capacity,
+        occupiedSeats: newOccupied,
+        availableSeats: Math.max(0, table.capacity - newOccupied),
+      },
+    };
+  },
+
+  async updateSeatAssignment(assignmentId, updateData, user) {
+    assertValidUuid(assignmentId, "ID xếp chỗ ngồi");
+
+    const existing = await tableRepository.findAssignmentById(assignmentId);
+    if (!existing) {
+      throw new AppError("Không tìm thấy thông tin xếp chỗ ngồi!", 404);
+    }
+
+    const weddingId = existing.tables.wedding_id;
+    await assertWeddingAccess(weddingId, user, { requireWrite: true });
+
+    let targetTable = existing.tables;
+    if (updateData.table_id && updateData.table_id !== existing.table_id) {
+      const nextTable = await tableRepository.findById(updateData.table_id);
+      if (!nextTable) {
+        throw new AppError("Không tìm thấy bàn đích!", 404);
+      }
+      if (nextTable.wedding_id !== weddingId) {
+        throw new AppError("Bàn đích không thuộc hồ sơ đám cưới này!", 400);
+      }
+      targetTable = nextTable;
+    }
+
+    const nextSeatCount =
+      updateData.seat_count !== undefined
+        ? updateData.seat_count
+        : existing.seat_count;
+
+    const occupiedExcludingSelf = await tableRepository.getOccupiedSeats(
+      targetTable.id,
+      targetTable.id === existing.table_id ? assignmentId : null
+    );
+    const availableSeats = Math.max(
+      0,
+      targetTable.capacity - occupiedExcludingSelf
+    );
+
+    if (nextSeatCount > availableSeats) {
+      throw new AppError(
+        `Bàn "${targetTable.name}" không đủ chỗ trống (còn ${availableSeats} ghế, cần ${nextSeatCount} ghế)!`,
+        400
+      );
+    }
+
+    const updated = await tableRepository.updateAssignment(assignmentId, {
+      ...(updateData.table_id ? { table_id: updateData.table_id } : {}),
+      ...(updateData.seat_count !== undefined
+        ? { seat_count: updateData.seat_count }
+        : {}),
+    });
+
+    const newOccupied = occupiedExcludingSelf + nextSeatCount;
+    return {
+      assignment: updated,
+      tableStats: {
+        tableId: targetTable.id,
+        capacity: targetTable.capacity,
+        occupiedSeats: newOccupied,
+        availableSeats: Math.max(0, targetTable.capacity - newOccupied),
+      },
+    };
+  },
+
+  async removeSeatAssignment(assignmentId, user) {
+    assertValidUuid(assignmentId, "ID xếp chỗ ngồi");
+
+    const existing = await tableRepository.findAssignmentById(assignmentId);
+    if (!existing) {
+      throw new AppError("Không tìm thấy thông tin xếp chỗ ngồi!", 404);
+    }
+
+    await assertWeddingAccess(existing.tables.wedding_id, user, {
+      requireWrite: true,
+    });
+
+    await tableRepository.deleteAssignment(assignmentId);
+    return { id: assignmentId, message: "Đã gỡ khách mời khỏi bàn tiệc." };
+  },
+
+  async removeGuestFromTable(tableId, guestId, user) {
+    assertValidUuid(tableId, "ID bàn tiệc");
+    assertValidUuid(guestId, "ID khách mời");
+
+    const table = await tableRepository.findById(tableId);
+    if (!table) {
+      throw new AppError("Không tìm thấy bàn tiệc!", 404);
+    }
+
+    await assertWeddingAccess(table.wedding_id, user, { requireWrite: true });
+
+    const existing = await tableRepository.findAssignmentByTableAndGuest(
+      tableId,
+      guestId
+    );
+    if (!existing) {
+      throw new AppError("Khách mời không có trong bàn tiệc này!", 404);
+    }
+
+    await tableRepository.deleteAssignment(existing.id);
+    return {
+      id: existing.id,
+      guestId,
+      tableId,
+      message: "Đã gỡ khách mời khỏi bàn tiệc.",
+    };
+  },
+
+  async getUnassignedGuests(weddingId, queryParams, user) {
+    const access = await assertWeddingAccess(weddingId, user);
+    const guests = await tableRepository.findUnassignedGuests({
+      weddingId,
+      groupId: queryParams.group_id,
+      rsvpStatus: queryParams.rsvp_status,
+      search: queryParams.search,
+    });
+
+    return guests.map((guest) => {
+      const safeGuest = access.isViewer
+        ? sanitizeGuestForViewer(guest)
+        : guest;
+      return {
+        ...safeGuest,
+        suggestedSeatCount:
+          guest.attending_count > 0 ? guest.attending_count : 1,
+      };
+    });
+  },
+
+  async getSummary(weddingId, user) {
+    await assertWeddingAccess(weddingId, user);
+    return tableRepository.getSummary(weddingId);
+  },
+};
+
+export default tableService;
