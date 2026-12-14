@@ -9,6 +9,7 @@ import weddingRoutes from "./routes/weddingRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
 import feedbackRoutes from "./routes/feedbackRoutes.js";
 import guestRoutes from "./routes/guestRoutes.js";
+import tableRoutes from "./routes/tableRoutes.js";
 import swaggerSpec from "./docs/swaggerSpec.js";
 import { redactSensitiveUrl } from "./utils/piiSanitizer.js";
 import { noStoreHeaders } from "./middlewares/rateLimitMiddleware.js";
@@ -48,6 +49,7 @@ app.use("/api/weddings", weddingRoutes);
 app.use("/api/uploads", uploadRoutes);
 app.use("/api/feedbacks", feedbackRoutes);
 app.use("/api/guests", guestRoutes);
+app.use("/api/tables", tableRoutes);
 
 app.get("/api/health", async (req, res) => {
   try {

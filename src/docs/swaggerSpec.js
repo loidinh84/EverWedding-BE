@@ -27,6 +27,10 @@ const swaggerSpec = {
       name: "Guests",
       description: "Quản lý khách mời, phân nhóm, validate SĐT, thống kê & thiệp mời theo token (PII tuân thủ Luật 2025)",
     },
+    {
+      name: "Tables",
+      description: "Quản lý bàn tiệc, sơ đồ tọa độ & xếp chỗ ngồi (tables, seat_assignments)",
+    },
     { name: "Uploads", description: "Tải lên, liệt kê và xoá ảnh trên Cloudinary" },
     { name: "Feedbacks", description: "Gửi góp ý người dùng" },
   ],
@@ -166,6 +170,51 @@ const swaggerSpec = {
           height: { type: "integer" },
           format: { type: "string" },
           bytes: { type: "integer" },
+        },
+      },
+      SeatAssignment: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          table_id: { type: "string", format: "uuid" },
+          guest_id: { type: "string", format: "uuid" },
+          seat_count: { type: "integer", minimum: 1, maximum: 20 },
+          guests: { $ref: "#/components/schemas/Guest" },
+        },
+      },
+      Table: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          name: { type: "string", example: "Bàn 01 (VIP)" },
+          capacity: { type: "integer", minimum: 1, maximum: 100 },
+          shape: {
+            type: "string",
+            enum: ["round", "rectangle", "square", "oval", "long"],
+            default: "round",
+          },
+          pos_x: { type: "number" },
+          pos_y: { type: "number" },
+          occupiedSeats: { type: "integer" },
+          availableSeats: { type: "integer" },
+          seat_assignments: {
+            type: "array",
+            items: { $ref: "#/components/schemas/SeatAssignment" },
+          },
+        },
+      },
+      SeatingSummary: {
+        type: "object",
+        properties: {
+          totalTables: { type: "integer" },
+          totalCapacity: { type: "integer" },
+          assignedSeats: { type: "integer" },
+          availableSeats: { type: "integer" },
+          totalGuests: { type: "integer" },
+          assignedGuests: { type: "integer" },
+          unassignedGuests: { type: "integer" },
+          fullTables: { type: "integer" },
         },
       },
     },
@@ -988,6 +1037,243 @@ const swaggerSpec = {
           201: { description: "Gửi góp ý thành công" },
           400: { description: "Thiếu loại góp ý hoặc nội dung" },
         },
+      },
+    },
+    "/api/tables/summary": {
+      get: {
+        tags: ["Tables"],
+        summary: "Thống kê tổng quan bàn tiệc, sức chứa và số khách đã/chưa xếp chỗ",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: {
+            description: "Thống kê sơ đồ bàn tiệc",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/SeatingSummary" },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/tables/unassigned-guests": {
+      get: {
+        tags: ["Tables"],
+        summary: "Danh sách khách mời chưa được xếp bàn (viewer nhận bản che giấu PII)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "group_id", in: "query", schema: { type: "string", format: "uuid" } },
+          {
+            name: "rsvp_status",
+            in: "query",
+            schema: { type: "string", enum: ["pending", "accepted", "attending", "declined"] },
+          },
+          { name: "search", in: "query", schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Danh sách khách mời chưa xếp chỗ kèm suggestedSeatCount" } },
+      },
+    },
+    "/api/tables/positions": {
+      patch: {
+        tags: ["Tables"],
+        summary: "Cập nhật hàng loạt vị trí (pos_x, pos_y) sơ đồ bàn tiệc",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "positions"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  positions: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      required: ["id", "pos_x", "pos_y"],
+                      properties: {
+                        id: { type: "string", format: "uuid" },
+                        pos_x: { type: "number" },
+                        pos_y: { type: "number" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Cập nhật tọa độ sơ đồ bàn thành công" },
+          404: { description: "Có bàn không thuộc sự kiện" },
+        },
+      },
+    },
+    "/api/tables": {
+      get: {
+        tags: ["Tables"],
+        summary: "Lấy danh sách bàn tiệc kèm danh sách khách đã xếp (viewer nhận bản che giấu PII)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Danh sách bàn tiệc và chỗ ngồi" } },
+      },
+      post: {
+        tags: ["Tables"],
+        summary: "Tạo bàn tiệc mới (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "name", "capacity"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  name: { type: "string", maxLength: 50, example: "Bàn 01 (VIP)" },
+                  capacity: { type: "integer", minimum: 1, maximum: 100, example: 10 },
+                  shape: {
+                    type: "string",
+                    enum: ["round", "rectangle", "square", "oval", "long"],
+                    default: "round",
+                  },
+                  pos_x: { type: "number", default: 0 },
+                  pos_y: { type: "number", default: 0 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Tạo bàn tiệc thành công" },
+          409: { description: "Trùng tên bàn trong cùng đám cưới" },
+        },
+      },
+    },
+    "/api/tables/{id}": {
+      get: {
+        tags: ["Tables"],
+        summary: "Chi tiết một bàn tiệc và danh sách khách ngồi tại bàn",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Thông tin chi tiết bàn tiệc" },
+          404: { description: "Không tìm thấy bàn tiệc" },
+        },
+      },
+      patch: {
+        tags: ["Tables"],
+        summary: "Cập nhật tên, sức chứa, hình dạng hoặc tọa độ bàn tiệc",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Cập nhật bàn tiệc thành công" },
+          400: { description: "Sức chứa mới nhỏ hơn số ghế đang sử dụng" },
+          409: { description: "Trùng tên bàn trong cùng sự kiện" },
+        },
+      },
+      delete: {
+        tags: ["Tables"],
+        summary: "Xoá bàn tiệc (tự gỡ chỗ ngồi của khách thuộc bàn đó)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá bàn tiệc" } },
+      },
+    },
+    "/api/tables/{id}/seats": {
+      post: {
+        tags: ["Tables"],
+        summary: "Xếp khách mời vào bàn tiệc (hỗ trợ kiểm tra sức chứa & cờ move chuyển bàn)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["guest_id"],
+                properties: {
+                  guest_id: { type: "string", format: "uuid" },
+                  seat_count: { type: "integer", minimum: 1, maximum: 20 },
+                  move: { type: "boolean", default: false },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Xếp chỗ ngồi thành công" },
+          400: { description: "Không đủ chỗ trống hoặc khách không thuộc sự kiện" },
+          409: { description: "Khách đã có chỗ ngồi (khi move=false)" },
+        },
+      },
+    },
+    "/api/tables/{id}/seats/{guestId}": {
+      delete: {
+        tags: ["Tables"],
+        summary: "Gỡ một khách mời khỏi bàn tiệc theo tableId & guestId",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "guestId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Đã gỡ khách khỏi bàn" },
+          404: { description: "Khách không có trong bàn này" },
+        },
+      },
+    },
+    "/api/tables/seats/{assignmentId}": {
+      patch: {
+        tags: ["Tables"],
+        summary: "Đổi bàn đích (table_id) hoặc cập nhật số ghế (seat_count) cho bản ghi xếp chỗ",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "assignmentId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  table_id: { type: "string", format: "uuid" },
+                  seat_count: { type: "integer", minimum: 1, maximum: 20 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Cập nhật chỗ ngồi thành công" },
+          400: { description: "Bàn đích không đủ chỗ trống hoặc không thuộc cùng sự kiện" },
+        },
+      },
+      delete: {
+        tags: ["Tables"],
+        summary: "Gỡ chỗ ngồi theo assignmentId",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "assignmentId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã gỡ khách khỏi bàn" } },
       },
     },
   },
