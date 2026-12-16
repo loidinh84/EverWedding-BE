@@ -5,7 +5,7 @@
  */
 
 export const BUDGET_ALERT_THRESHOLDS = Object.freeze({
-  WARNING_PERCENT: 80,
+  WARNING_PERCENT: 85,
   EXCEEDED_PERCENT: 100,
 });
 

@@ -31,6 +31,10 @@ const swaggerSpec = {
       name: "Tables",
       description: "Quản lý bàn tiệc, sơ đồ tọa độ & xếp chỗ ngồi (tables, seat_assignments)",
     },
+    {
+      name: "Budgets",
+      description: "Quản lý ngân sách cưới, danh mục, khoản chi & cảnh báo vượt hạn mức (≥ 85% / ≥ 100%)",
+    },
     { name: "Uploads", description: "Tải lên, liệt kê và xoá ảnh trên Cloudinary" },
     { name: "Feedbacks", description: "Gửi góp ý người dùng" },
   ],
@@ -215,6 +219,82 @@ const swaggerSpec = {
           assignedGuests: { type: "integer" },
           unassignedGuests: { type: "integer" },
           fullTables: { type: "integer" },
+        },
+      },
+      BudgetAlert: {
+        type: "object",
+        properties: {
+          scope: { type: "string", enum: ["overall", "category"] },
+          targetId: { type: "string", format: "uuid" },
+          targetName: { type: "string" },
+          level: { type: "string", enum: ["warning", "exceeded"] },
+          thresholdPercent: { type: "number", enum: [85, 100] },
+          usagePercent: { type: "number", example: 87.5 },
+          budgetLimit: { type: "number" },
+          spentAmount: { type: "number" },
+          overAmount: { type: "number" },
+          message: { type: "string" },
+        },
+      },
+      BudgetCategory: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          name: { type: "string", example: "Nhà hàng, Tiệc cưới & Đồ uống" },
+          planned_amount: { type: "number" },
+          estimatedAmount: { type: "number" },
+          actualAmount: { type: "number" },
+          paidAmount: { type: "number" },
+          spentAmount: { type: "number" },
+          remainingAmount: { type: "number" },
+          overAmount: { type: "number" },
+          usagePercent: { type: "number" },
+          alertLevel: { type: "string", enum: ["safe", "warning", "exceeded"] },
+          expenseCount: { type: "integer" },
+        },
+      },
+      Expense: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          category_id: { type: "string", format: "uuid" },
+          vendor_id: { type: "string", format: "uuid", nullable: true },
+          title: { type: "string", example: "Đặt cọc sảnh tiệc White Palace" },
+          estimated_amount: { type: "number" },
+          actual_amount: { type: "number" },
+          paid_amount: { type: "number" },
+          effective_amount: { type: "number" },
+          due_date: { type: "string", format: "date", nullable: true },
+          payment_status: { type: "string", enum: ["unpaid", "partial", "paid"] },
+        },
+      },
+      BudgetSummary: {
+        type: "object",
+        properties: {
+          weddingId: { type: "string", format: "uuid" },
+          totalBudget: { type: "number" },
+          effectiveTotalBudget: { type: "number" },
+          totalPlanned: { type: "number" },
+          unallocatedBudget: { type: "number" },
+          totalEstimated: { type: "number" },
+          totalActual: { type: "number" },
+          totalPaid: { type: "number" },
+          totalUnpaid: { type: "number" },
+          totalSpent: { type: "number" },
+          remainingBudget: { type: "number" },
+          overBudgetAmount: { type: "number" },
+          usagePercent: { type: "number" },
+          alertLevel: { type: "string", enum: ["safe", "warning", "exceeded"] },
+          alerts: {
+            type: "array",
+            items: { $ref: "#/components/schemas/BudgetAlert" },
+          },
+          categories: {
+            type: "array",
+            items: { $ref: "#/components/schemas/BudgetCategory" },
+          },
         },
       },
     },
@@ -1274,6 +1354,227 @@ const swaggerSpec = {
           { name: "assignmentId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
         ],
         responses: { 200: { description: "Đã gỡ khách khỏi bàn" } },
+      },
+    },
+    "/api/budgets/templates": {
+      get: {
+        tags: ["Budgets"],
+        summary: "Lấy danh mục ngân sách mẫu chuẩn Việt Nam, 3 gói gợi ý & ngưỡng cảnh báo (85% / 100%)",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: "Danh sách mẫu phân bổ ngân sách" } },
+      },
+    },
+    "/api/budgets/summary": {
+      get: {
+        tags: ["Budgets"],
+        summary: "Tổng quan ngân sách cưới, tiến độ chi tiêu theo danh mục & cảnh báo vượt hạn mức",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: {
+            description: "Báo cáo tổng quan ngân sách & cảnh báo",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/BudgetSummary" },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/budgets/alerts": {
+      get: {
+        tags: ["Budgets"],
+        summary: "Danh sách cảnh báo ngân sách chạm/vượt ngưỡng (≥ 85% warning, ≥ 100% exceeded)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Danh sách cảnh báo tổng thể & theo từng danh mục" } },
+      },
+    },
+    "/api/budgets/total": {
+      patch: {
+        tags: ["Budgets"],
+        summary: "Cập nhật tổng hạn mức ngân sách cưới (weddings.total_budget)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "total_budget"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  total_budget: { type: "number", minimum: 0, example: 350000000 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Cập nhật tổng ngân sách & trả về summary mới nhất" } },
+      },
+    },
+    "/api/budgets/categories/init": {
+      post: {
+        tags: ["Budgets"],
+        summary: "Khởi tạo nhanh các danh mục ngân sách theo mẫu chuẩn (economy / standard / luxury)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  total_budget: { type: "number", minimum: 0 },
+                  tier: { type: "string", enum: ["economy", "standard", "luxury"], default: "standard" },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Khởi tạo danh mục ngân sách thành công" } },
+      },
+    },
+    "/api/budgets/categories": {
+      get: {
+        tags: ["Budgets"],
+        summary: "Danh sách danh mục ngân sách kèm mức sử dụng % và trạng thái cảnh báo",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Danh sách danh mục ngân sách" } },
+      },
+      post: {
+        tags: ["Budgets"],
+        summary: "Tạo danh mục ngân sách mới (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "name"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  name: { type: "string", maxLength: 100 },
+                  planned_amount: { type: "number", minimum: 0, default: 0 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Tạo danh mục thành công" },
+          409: { description: "Trùng tên danh mục trong cùng sự kiện" },
+        },
+      },
+    },
+    "/api/budgets/categories/{id}": {
+      patch: {
+        tags: ["Budgets"],
+        summary: "Cập nhật tên hoặc hạn mức dự kiến của danh mục ngân sách",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật thành công kèm budgetAlerts mới nhất" } },
+      },
+      delete: {
+        tags: ["Budgets"],
+        summary: "Xoá danh mục ngân sách (chặn 409 nếu còn khoản chi)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Xoá danh mục thành công" },
+          409: { description: "Danh mục đang có khoản chi" },
+        },
+      },
+    },
+    "/api/budgets/expenses": {
+      get: {
+        tags: ["Budgets"],
+        summary: "Danh sách khoản chi cưới (lọc theo danh mục, nhà cung cấp, trạng thái thanh toán, tìm kiếm & phân trang)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "category_id", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "vendor_id", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "payment_status", in: "query", schema: { type: "string", enum: ["unpaid", "partial", "paid"] } },
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 20 } },
+        ],
+        responses: { 200: { description: "Danh sách khoản chi & phân trang" } },
+      },
+      post: {
+        tags: ["Budgets"],
+        summary: "Thêm khoản chi mới & tự động kiểm tra cảnh báo vượt hạn mức (≥ 85% / ≥ 100%)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "category_id", "title"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  category_id: { type: "string", format: "uuid" },
+                  vendor_id: { type: "string", format: "uuid", nullable: true },
+                  title: { type: "string", maxLength: 255 },
+                  estimated_amount: { type: "number", minimum: 0, default: 0 },
+                  actual_amount: { type: "number", minimum: 0, default: 0 },
+                  paid_amount: { type: "number", minimum: 0, default: 0 },
+                  due_date: { type: "string", format: "date", nullable: true },
+                  payment_status: { type: "string", enum: ["unpaid", "partial", "paid"] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Thêm khoản chi thành công, trả kèm budgetAlerts & tạo notification nếu vượt ngưỡng" },
+        },
+      },
+    },
+    "/api/budgets/expenses/{id}": {
+      get: {
+        tags: ["Budgets"],
+        summary: "Chi tiết một khoản chi",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Thông tin khoản chi" } },
+      },
+      patch: {
+        tags: ["Budgets"],
+        summary: "Cập nhật khoản chi & đánh giá lại cảnh báo hạn mức",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật khoản chi thành công kèm budgetAlerts" } },
+      },
+      delete: {
+        tags: ["Budgets"],
+        summary: "Xoá khoản chi",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Xoá khoản chi thành công" } },
       },
     },
   },
