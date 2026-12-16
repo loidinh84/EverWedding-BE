@@ -114,6 +114,7 @@ const tableService = {
       name: tableData.name,
       capacity: tableData.capacity,
       shape: tableData.shape || "round",
+      menu: tableData.menu ?? null,
       pos_x: tableData.pos_x ?? 0,
       pos_y: tableData.pos_y ?? 0,
     });
@@ -406,6 +407,193 @@ const tableService = {
           guest.attending_count > 0 ? guest.attending_count : 1,
       };
     });
+  },
+
+  async autoAssignByGroup(
+    weddingId,
+    {
+      group_id = null,
+      only_attending = false,
+      include_declined = false,
+      reset_existing = false,
+    } = {},
+    user
+  ) {
+    await assertWeddingAccess(weddingId, user, { requireWrite: true });
+
+    if (group_id) {
+      const group = await prisma.guest_groups.findUnique({
+        where: { id: group_id },
+        select: { id: true, wedding_id: true },
+      });
+      if (!group || group.wedding_id !== weddingId) {
+        throw new AppError(
+          "Nhóm khách mời không tồn tại hoặc không thuộc đám cưới này!",
+          404
+        );
+      }
+    }
+
+    if (reset_existing) {
+      await tableRepository.deleteAssignmentsByWedding({
+        weddingId,
+        groupId: group_id || undefined,
+      });
+    }
+
+    const tables = await tableRepository.findAllByWedding(weddingId);
+    if (tables.length === 0) {
+      throw new AppError(
+        "Chưa có bàn tiệc nào trong sự kiện! Vui lòng tạo bàn trước khi tự động xếp chỗ.",
+        400
+      );
+    }
+
+    const rawUnassigned = await tableRepository.findUnassignedGuests({
+      weddingId,
+      groupId: group_id || undefined,
+    });
+
+    const ATTENDING_STATUSES = new Set(["attending", "accepted"]);
+    const candidates = rawUnassigned.filter((guest) => {
+      if (only_attending) {
+        return ATTENDING_STATUSES.has(guest.rsvp_status);
+      }
+      if (!include_declined && guest.rsvp_status === "declined") {
+        return false;
+      }
+      return true;
+    });
+
+    if (candidates.length === 0) {
+      const summary = await tableRepository.getSummary(weddingId);
+      return {
+        assignedCount: 0,
+        assignedSeats: 0,
+        unassignedCount: 0,
+        assignments: [],
+        unassigned: [],
+        summary,
+      };
+    }
+
+    // Track live table state (remaining seats & groups currently seated at each table)
+    const tableStates = tables.map((table) => {
+      const occupied = (table.seat_assignments || []).reduce(
+        (sum, item) => sum + (item.seat_count || 0),
+        0
+      );
+      const groupIds = new Set();
+      for (const item of table.seat_assignments || []) {
+        if (item.guests?.group_id) {
+          groupIds.add(item.guests.group_id);
+        }
+      }
+      return {
+        id: table.id,
+        name: table.name,
+        capacity: table.capacity,
+        occupiedSeats: occupied,
+        availableSeats: Math.max(0, table.capacity - occupied),
+        groupIds,
+      };
+    });
+
+    // Cluster candidates by group_id (named groups first by total seat demand desc, ungrouped last)
+    const buckets = new Map();
+    for (const guest of candidates) {
+      const key = guest.group_id || "__UNGROUPED__";
+      const seatCount = guest.attending_count > 0 ? guest.attending_count : 1;
+      if (!buckets.has(key)) {
+        buckets.set(key, {
+          groupId: guest.group_id || null,
+          totalSeats: 0,
+          guests: [],
+        });
+      }
+      const bucket = buckets.get(key);
+      bucket.totalSeats += seatCount;
+      bucket.guests.push({ guest, seatCount });
+    }
+
+    const orderedBuckets = Array.from(buckets.values()).sort((a, b) => {
+      if (a.groupId && !b.groupId) return -1;
+      if (!a.groupId && b.groupId) return 1;
+      return b.totalSeats - a.totalSeats;
+    });
+
+    const pickTableForGuest = (groupId, seatCount) => {
+      const fitting = tableStates.filter((t) => t.availableSeats >= seatCount);
+      if (fitting.length === 0) return null;
+
+      // 1. Prefer table that already holds members from the same group (best-fit remaining)
+      if (groupId) {
+        const sameGroup = fitting
+          .filter((t) => t.groupIds.has(groupId))
+          .sort((a, b) => a.availableSeats - b.availableSeats);
+        if (sameGroup.length > 0) return sameGroup[0];
+      }
+
+      // 2. Otherwise prefer a completely empty table so the group gets a dedicated table
+      const emptyTables = fitting
+        .filter((t) => t.occupiedSeats === 0)
+        .sort((a, b) => a.availableSeats - b.availableSeats);
+      if (emptyTables.length > 0) return emptyTables[0];
+
+      // 3. Fallback: best-fit available table
+      return fitting.sort((a, b) => a.availableSeats - b.availableSeats)[0];
+    };
+
+    const plannedAssignments = [];
+    const unassigned = [];
+
+    for (const bucket of orderedBuckets) {
+      bucket.guests.sort((a, b) => b.seatCount - a.seatCount);
+
+      for (const { guest, seatCount } of bucket.guests) {
+        const target = pickTableForGuest(bucket.groupId, seatCount);
+        if (!target) {
+          unassigned.push({
+            guest_id: guest.id,
+            full_name: guest.full_name,
+            group_id: guest.group_id,
+            seat_count: seatCount,
+            reason: `Không còn bàn nào đủ ${seatCount} ghế trống liên tiếp.`,
+          });
+          continue;
+        }
+
+        target.occupiedSeats += seatCount;
+        target.availableSeats -= seatCount;
+        if (bucket.groupId) {
+          target.groupIds.add(bucket.groupId);
+        }
+
+        plannedAssignments.push({
+          table_id: target.id,
+          guest_id: guest.id,
+          seat_count: seatCount,
+        });
+      }
+    }
+
+    const createdAssignments =
+      await tableRepository.createAssignmentsBatch(plannedAssignments);
+    const summary = await tableRepository.getSummary(weddingId);
+
+    const assignedSeats = plannedAssignments.reduce(
+      (sum, item) => sum + item.seat_count,
+      0
+    );
+
+    return {
+      assignedCount: createdAssignments.length,
+      assignedSeats,
+      unassignedCount: unassigned.length,
+      assignments: createdAssignments,
+      unassigned,
+      summary,
+    };
   },
 
   async getSummary(weddingId, user) {

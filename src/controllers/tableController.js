@@ -1,6 +1,7 @@
 import tableService from "../services/tableService.js";
 import {
   assignSeatSchema,
+  autoAssignSeatsSchema,
   createTableSchema,
   unassignedGuestsQuerySchema,
   updateSeatAssignmentSchema,
@@ -187,6 +188,28 @@ const tableController = {
       res.status(200).json({
         status: "success",
         data: guests,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async autoAssignByGroup(req, res, next) {
+    try {
+      const validated = autoAssignSeatsSchema.parse(req.body);
+      const { wedding_id, ...options } = validated;
+      const result = await tableService.autoAssignByGroup(
+        wedding_id,
+        options,
+        req.user
+      );
+      res.status(200).json({
+        status: "success",
+        message:
+          result.assignedCount > 0
+            ? `Đã tự động xếp chỗ cho ${result.assignedCount} khách mời (${result.assignedSeats} ghế).`
+            : "Không có khách mời nào được xếp thêm vào bàn.",
+        data: result,
       });
     } catch (err) {
       next(err);

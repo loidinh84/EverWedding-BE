@@ -11,6 +11,7 @@ router.use(authenticate);
 router.get("/summary", tableController.getSummary);
 router.get("/unassigned-guests", tableController.getUnassignedGuests);
 router.patch("/positions", tableController.updateTablePositions);
+router.post("/auto-assign", tableController.autoAssignByGroup);
 
 router.patch("/seats/:assignmentId", tableController.updateSeatAssignment);
 router.put("/seats/:assignmentId", tableController.updateSeatAssignment);

@@ -198,6 +198,12 @@ const swaggerSpec = {
             enum: ["round", "rectangle", "square", "oval", "long"],
             default: "round",
           },
+          menu: {
+            type: "string",
+            nullable: true,
+            maxLength: 255,
+            example: "Thực đơn mặn VIP 1",
+          },
           pos_x: { type: "number" },
           pos_y: { type: "number" },
           occupiedSeats: { type: "integer" },
@@ -267,7 +273,7 @@ const swaggerSpec = {
           paid_amount: { type: "number" },
           effective_amount: { type: "number" },
           due_date: { type: "string", format: "date", nullable: true },
-          payment_status: { type: "string", enum: ["unpaid", "partial", "paid"] },
+          payment_status: { type: "string", enum: ["unpaid", "deposit", "paid"] },
         },
       },
       BudgetSummary: {
@@ -1194,6 +1200,38 @@ const swaggerSpec = {
         },
       },
     },
+    "/api/tables/auto-assign": {
+      post: {
+        tags: ["Tables"],
+        summary: "Tự động xếp khách mời vào bàn tiệc theo nhóm khách (group_id)",
+        description:
+          "Gom nhóm khách mời chưa có chỗ theo group_id (ưu tiên xếp cùng bàn với thành viên cùng nhóm, không bao giờ vượt sức chứa capacity). Mặc định bỏ qua khách đã từ chối (declined).",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  group_id: { type: "string", format: "uuid", nullable: true },
+                  only_attending: { type: "boolean", default: false },
+                  include_declined: { type: "boolean", default: false },
+                  reset_existing: { type: "boolean", default: false },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Kết quả tự động xếp chỗ kèm danh sách khách chưa đủ ghế (nếu có)" },
+          400: { description: "Chưa có bàn tiệc hoặc dữ liệu không hợp lệ" },
+          403: { description: "Không có quyền chỉnh sửa" },
+        },
+      },
+    },
     "/api/tables": {
       get: {
         tags: ["Tables"],
@@ -1224,6 +1262,7 @@ const swaggerSpec = {
                     enum: ["round", "rectangle", "square", "oval", "long"],
                     default: "round",
                   },
+                  menu: { type: "string", maxLength: 255, nullable: true, example: "Thực đơn mặn VIP 1" },
                   pos_x: { type: "number", default: 0 },
                   pos_y: { type: "number", default: 0 },
                 },
@@ -1510,7 +1549,7 @@ const swaggerSpec = {
           { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
           { name: "category_id", in: "query", schema: { type: "string", format: "uuid" } },
           { name: "vendor_id", in: "query", schema: { type: "string", format: "uuid" } },
-          { name: "payment_status", in: "query", schema: { type: "string", enum: ["unpaid", "partial", "paid"] } },
+          { name: "payment_status", in: "query", schema: { type: "string", enum: ["unpaid", "deposit", "paid"] } },
           { name: "search", in: "query", schema: { type: "string" } },
           { name: "page", in: "query", schema: { type: "integer", default: 1 } },
           { name: "limit", in: "query", schema: { type: "integer", default: 20 } },
@@ -1537,7 +1576,7 @@ const swaggerSpec = {
                   actual_amount: { type: "number", minimum: 0, default: 0 },
                   paid_amount: { type: "number", minimum: 0, default: 0 },
                   due_date: { type: "string", format: "date", nullable: true },
-                  payment_status: { type: "string", enum: ["unpaid", "partial", "paid"] },
+                  payment_status: { type: "string", enum: ["unpaid", "deposit", "paid"] },
                 },
               },
             },

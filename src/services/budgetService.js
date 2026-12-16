@@ -83,11 +83,13 @@ const derivePaymentStatus = ({
   actualAmount,
   estimatedAmount,
 }) => {
-  if (paymentStatus) return paymentStatus;
+  if (paymentStatus) {
+    return paymentStatus === "partial" ? "deposit" : paymentStatus;
+  }
   const target = actualAmount > 0 ? actualAmount : estimatedAmount;
   if (paidAmount <= 0) return "unpaid";
   if (target > 0 && paidAmount >= target) return "paid";
-  return "partial";
+  return "deposit";
 };
 
 const evaluateBudgetAlert = (spentAmount, budgetLimit) => {
@@ -356,12 +358,21 @@ const budgetService = {
   },
 
   async updateTotalBudget(weddingId, totalBudget, user) {
-    await assertWeddingAccess(weddingId, user, { requireWrite: true });
+    const { wedding } = await assertWeddingAccess(weddingId, user, {
+      requireWrite: true,
+    });
+    const normalizedBudget = toMoney(totalBudget);
     await budgetRepository.updateWeddingTotalBudget(
       weddingId,
-      toMoney(totalBudget)
+      normalizedBudget
     );
-    return this.getSummary(weddingId, user);
+    const categories = await budgetRepository.findCategoriesByWedding(weddingId);
+    const summary = buildBudgetSummaryAndAlerts(
+      { ...wedding, total_budget: normalizedBudget },
+      categories
+    );
+    await emitAlertNotifications(wedding, summary.alerts);
+    return summary;
   },
 
   async initCategoriesFromTemplates(
@@ -679,12 +690,20 @@ const budgetService = {
         ? toMoney(updateData.paid_amount)
         : toMoney(existing.paid_amount);
 
-    const paymentStatus = derivePaymentStatus({
-      paymentStatus: updateData.payment_status,
-      paidAmount: nextPaid,
-      actualAmount: nextActual,
-      estimatedAmount: nextEstimated,
-    });
+    const hasAmountChange =
+      updateData.estimated_amount !== undefined ||
+      updateData.actual_amount !== undefined ||
+      updateData.paid_amount !== undefined;
+
+    const paymentStatus =
+      updateData.payment_status !== undefined || hasAmountChange
+        ? derivePaymentStatus({
+            paymentStatus: updateData.payment_status,
+            paidAmount: nextPaid,
+            actualAmount: nextActual,
+            estimatedAmount: nextEstimated,
+          })
+        : existing.payment_status;
 
     const updated = await budgetRepository.updateExpense(expenseId, {
       ...(updateData.category_id !== undefined
@@ -734,12 +753,24 @@ const budgetService = {
       throw new AppError("Không tìm thấy khoản chi!", 404);
     }
 
-    await assertWeddingAccess(existing.wedding_id, user, {
+    const { wedding } = await assertWeddingAccess(existing.wedding_id, user, {
       requireWrite: true,
     });
 
     await budgetRepository.deleteExpense(expenseId);
-    return { id: expenseId, message: "Xóa khoản chi thành công." };
+
+    const categories = await budgetRepository.findCategoriesByWedding(
+      existing.wedding_id
+    );
+    const summary = buildBudgetSummaryAndAlerts(wedding, categories);
+
+    return {
+      id: expenseId,
+      message: "Xóa khoản chi thành công.",
+      budgetAlerts: summary.alerts,
+      overallUsagePercent: summary.usagePercent,
+      overallAlertLevel: summary.alertLevel,
+    };
   },
 };
 
