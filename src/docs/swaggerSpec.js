@@ -35,6 +35,11 @@ const swaggerSpec = {
       name: "Budgets",
       description: "Quản lý ngân sách cưới, danh mục, khoản chi & cảnh báo vượt hạn mức (≥ 85% / ≥ 100%)",
     },
+    {
+      name: "AI Chatbot",
+      description:
+        "Chatbot AI 2 chế độ (Khách mời 24/7 & Trợ lý cặp đôi), lọc câu hỏi ngoài phạm vi & che PII (SĐT/Email/STK) trước khi gửi LLM (EW-75)",
+    },
     { name: "Uploads", description: "Tải lên, liệt kê và xoá ảnh trên Cloudinary" },
     { name: "Feedbacks", description: "Gửi góp ý người dùng" },
   ],
@@ -301,6 +306,62 @@ const swaggerSpec = {
             type: "array",
             items: { $ref: "#/components/schemas/BudgetCategory" },
           },
+        },
+      },
+      AiChatResponse: {
+        type: "object",
+        properties: {
+          mode: { type: "string", enum: ["owner", "guest"] },
+          memberRole: { type: "string", enum: ["admin", "owner", "editor", "viewer", "guest"] },
+          weddingId: { type: "string", format: "uuid", nullable: true },
+          reply: { type: "string" },
+          provider: { type: "string", example: "openai" },
+          model: { type: "string", example: "openai/gpt-oss-120b" },
+          usage: {
+            type: "object",
+            properties: {
+              inputTokens: { type: "integer" },
+              outputTokens: { type: "integer" },
+              totalTokens: { type: "integer" },
+            },
+          },
+          cost: { type: "number" },
+          latencyMs: { type: "integer" },
+          guardrail: {
+            type: "object",
+            properties: {
+              blocked: { type: "boolean" },
+              reason: { type: "string", nullable: true },
+            },
+          },
+          piiProtection: {
+            type: "object",
+            properties: {
+              redacted: { type: "boolean" },
+              counts: {
+                type: "object",
+                properties: {
+                  email: { type: "integer" },
+                  phone: { type: "integer" },
+                  bankAccount: { type: "integer" },
+                  idNumber: { type: "integer" },
+                },
+              },
+            },
+          },
+        },
+      },
+      AiSession: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          weddingId: { type: "string", format: "uuid" },
+          mode: { type: "string", enum: ["owner", "guest"] },
+          title: { type: "string" },
+          messageCount: { type: "integer" },
+          lastMessage: { type: "string" },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
         },
       },
     },
@@ -1614,6 +1675,169 @@ const swaggerSpec = {
           { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
         ],
         responses: { 200: { description: "Xoá khoản chi thành công" } },
+      },
+    },
+    "/api/ai/chat": {
+      post: {
+        tags: ["AI Chatbot"],
+        summary: "Trò chuyện nhanh với Chatbot AI 2 chế độ (Khách mời 24/7 & Trợ lý cặp đôi) + Che PII",
+        description:
+          "Tự động tách chế độ guest (khi không có JWT hoặc mode=guest) vs owner (có JWT và có quyền trên sự kiện). Lọc câu hỏi ngoài phạm vi/Prompt Injection và che toàn bộ SĐT, Email, STK ngân hàng, CCCD trước khi gửi sang LLM.",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  message: { type: "string", example: "Gợi ý phân bổ ngân sách cưới 300 triệu tại TP.HCM" },
+                  messages: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        role: { type: "string", enum: ["user", "assistant"] },
+                        content: { type: "string" },
+                      },
+                    },
+                  },
+                  weddingId: { type: "string", format: "uuid", nullable: true },
+                  weddingSlug: { type: "string", nullable: true },
+                  mode: { type: "string", enum: ["owner", "guest"] },
+                  model: { type: "string" },
+                  temperature: { type: "number", minimum: 0, maximum: 2 },
+                  maxTokens: { type: "integer", minimum: 64, maximum: 4096 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: "Phản hồi từ Chatbot AI kèm trạng thái Guardrail & PII Protection",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/AiChatResponse" },
+              },
+            },
+          },
+          403: { description: "Không có quyền truy cập dữ liệu nội bộ của đám cưới khác" },
+          429: { description: "Vượt giới hạn tần suất hoặc hạn mức token ngày" },
+          503: { description: "Trợ lý AI đang tạm tắt bởi Quản trị viên (Kill-switch)" },
+        },
+      },
+    },
+    "/api/ai/session-chat": {
+      post: {
+        tags: ["AI Chatbot"],
+        summary: "Chat theo phiên có lưu lịch sử (chat_sessions, chat_messages, llm_usage_logs)",
+        description:
+          "Hỗ trợ cả khách mời (mode=guest theo weddingSlug/weddingId) và cặp đôi (mode=owner theo JWT). Tự che PII trước khi gọi LLM và ghi nhận chi phí token vào llm_usage_logs.",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["message"],
+                properties: {
+                  sessionId: { type: "string", format: "uuid", nullable: true },
+                  weddingId: { type: "string", format: "uuid", nullable: true },
+                  weddingSlug: { type: "string", nullable: true },
+                  guestId: { type: "string", format: "uuid", nullable: true },
+                  mode: { type: "string", enum: ["owner", "guest"] },
+                  message: { type: "string", example: "Tiệc cưới bắt đầu lúc mấy giờ và địa chỉ ở đâu?" },
+                  model: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Phản hồi AI đã lưu vào phiên trò chuyện và ghi log token" },
+          403: { description: "Không có quyền truy cập phiên hoặc đám cưới" },
+          404: { description: "Không tìm thấy sự kiện cưới hoặc phiên trò chuyện" },
+        },
+      },
+    },
+    "/api/ai/sessions": {
+      get: {
+        tags: ["AI Chatbot"],
+        summary: "Liệt kê các phiên trò chuyện AI của tài khoản hiện tại (cô lập theo user)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "weddingId", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "mode", in: "query", schema: { type: "string", enum: ["owner", "guest"] } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 20, maximum: 100 } },
+        ],
+        responses: { 200: { description: "Danh sách phiên trò chuyện" } },
+      },
+      post: {
+        tags: ["AI Chatbot"],
+        summary: "Khởi tạo phiên trò chuyện AI mới",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  weddingId: { type: "string", format: "uuid" },
+                  weddingSlug: { type: "string" },
+                  mode: { type: "string", enum: ["owner", "guest"], default: "owner" },
+                  title: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Đã tạo phiên trò chuyện mới" } },
+      },
+      delete: {
+        tags: ["AI Chatbot"],
+        summary: "Xóa toàn bộ phiên trò chuyện AI của tài khoản hiện tại",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "weddingId", in: "query", schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xóa các phiên trò chuyện" } },
+      },
+    },
+    "/api/ai/sessions/{sessionId}": {
+      get: {
+        tags: ["AI Chatbot"],
+        summary: "Xem chi tiết tin nhắn của một phiên trò chuyện AI",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "sessionId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Chi tiết phiên trò chuyện và danh sách tin nhắn" },
+          403: { description: "Không có quyền xem phiên của tài khoản khác" },
+          404: { description: "Không tìm thấy phiên" },
+        },
+      },
+      delete: {
+        tags: ["AI Chatbot"],
+        summary: "Xóa một phiên trò chuyện AI",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "sessionId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xóa phiên trò chuyện" } },
+      },
+    },
+    "/api/ai/prompt": {
+      get: {
+        tags: ["AI Chatbot"],
+        summary: "Xem trước System Prompt đã nhúng ngữ cảnh sự kiện & che PII",
+        parameters: [
+          { name: "weddingId", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "weddingSlug", in: "query", schema: { type: "string" } },
+          { name: "mode", in: "query", schema: { type: "string", enum: ["owner", "guest"] } },
+        ],
+        responses: { 200: { description: "System Prompt đã được làm sạch PII" } },
       },
     },
   },
