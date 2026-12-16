@@ -350,6 +350,7 @@ model tables {
   name             String             @db.VarChar(50)
   capacity         Int
   shape            String             @default("round") @db.VarChar(20)
+  menu             String?            @db.VarChar(255)
   pos_x            Float              @default(0)
   pos_y            Float              @default(0)
   seat_assignments seat_assignments[]

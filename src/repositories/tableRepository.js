@@ -128,10 +128,34 @@ const tableRepository = {
             name: true,
             capacity: true,
             shape: true,
+            menu: true,
           },
         },
       },
     });
+  },
+
+  async createAssignmentsBatch(assignments) {
+    if (!assignments || assignments.length === 0) return [];
+    return prisma.$transaction(
+      assignments.map((item) =>
+        prisma.seat_assignments.create({
+          data: item,
+          include: {
+            ...SEAT_ASSIGNMENT_INCLUDE,
+            tables: {
+              select: {
+                id: true,
+                name: true,
+                capacity: true,
+                shape: true,
+                menu: true,
+              },
+            },
+          },
+        })
+      )
+    );
   },
 
   async updateAssignment(assignmentId, data) {
@@ -146,7 +170,19 @@ const tableRepository = {
             name: true,
             capacity: true,
             shape: true,
+            menu: true,
           },
+        },
+      },
+    });
+  },
+
+  async deleteAssignmentsByWedding({ weddingId, groupId } = {}) {
+    return prisma.seat_assignments.deleteMany({
+      where: {
+        guests: {
+          wedding_id: weddingId,
+          ...(groupId ? { group_id: groupId } : {}),
         },
       },
     });

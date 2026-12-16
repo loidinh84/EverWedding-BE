@@ -250,6 +250,9 @@ const budgetController = {
       res.status(200).json({
         status: "success",
         message: result.message,
+        budgetAlerts: result.budgetAlerts,
+        overallUsagePercent: result.overallUsagePercent,
+        overallAlertLevel: result.overallAlertLevel,
       });
     } catch (err) {
       next(err);

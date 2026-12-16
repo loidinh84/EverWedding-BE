@@ -27,20 +27,31 @@ export async function seedBudgetCategoryTemplates(prismaClient) {
     );
   }
 
-  const seeded = [];
-  for (const item of BUDGET_CATEGORY_TEMPLATES) {
-    const record = await prismaClient.budget_category_templates.upsert({
-      where: { name: item.name },
-      update: {
-        suggested_percent: item.suggested_percent,
-      },
-      create: {
-        name: item.name,
-        suggested_percent: item.suggested_percent,
+  const canonicalNames = BUDGET_CATEGORY_TEMPLATES.map((item) => item.name);
+
+  const seeded = await prismaClient.$transaction(async (tx) => {
+    await tx.budget_category_templates.deleteMany({
+      where: {
+        name: { notIn: canonicalNames },
       },
     });
-    seeded.push(record);
-  }
+
+    const rows = [];
+    for (const item of BUDGET_CATEGORY_TEMPLATES) {
+      const record = await tx.budget_category_templates.upsert({
+        where: { name: item.name },
+        update: {
+          suggested_percent: item.suggested_percent,
+        },
+        create: {
+          name: item.name,
+          suggested_percent: item.suggested_percent,
+        },
+      });
+      rows.push(record);
+    }
+    return rows;
+  });
 
   return seeded;
 }

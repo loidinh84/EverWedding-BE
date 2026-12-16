@@ -13,6 +13,14 @@ const optionalUuidField = (errorMessage) =>
       message: errorMessage,
     });
 
+const optionalMenuField = z
+  .string()
+  .trim()
+  .max(255, "Tên thực đơn tối đa 255 ký tự!")
+  .optional()
+  .nullable()
+  .transform((val) => (val === "" ? null : val));
+
 export const createTableSchema = z.object({
   wedding_id: z.string().uuid("Thông tin đám cưới không hợp lệ!"),
   name: z
@@ -30,6 +38,7 @@ export const createTableSchema = z.object({
       error: "Hình dạng bàn không hợp lệ (round, rectangle, square, oval, long)!",
     })
     .default("round"),
+  menu: optionalMenuField,
   pos_x: z.coerce
     .number()
     .finite("Tọa độ X không hợp lệ!")
@@ -59,6 +68,7 @@ export const updateTableSchema = z
         error: "Hình dạng bàn không hợp lệ (round, rectangle, square, oval, long)!",
       })
       .optional(),
+    menu: optionalMenuField,
     pos_x: z.coerce.number().finite("Tọa độ X không hợp lệ!").optional(),
     pos_y: z.coerce.number().finite("Tọa độ Y không hợp lệ!").optional(),
   })
@@ -114,4 +124,12 @@ export const unassignedGuestsQuerySchema = z.object({
     })
     .optional(),
   search: z.string().trim().optional(),
+});
+
+export const autoAssignSeatsSchema = z.object({
+  wedding_id: z.string().uuid("Thông tin đám cưới không hợp lệ!"),
+  group_id: optionalUuidField("Nhóm khách mời không hợp lệ!"),
+  only_attending: z.boolean().default(false),
+  include_declined: z.boolean().default(false),
+  reset_existing: z.boolean().default(false),
 });

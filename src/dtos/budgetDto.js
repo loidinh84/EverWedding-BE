@@ -1,7 +1,15 @@
 import { z } from "zod";
 
-const PAYMENT_STATUSES = ["unpaid", "partial", "paid"];
+export const PAYMENT_STATUSES = ["unpaid", "deposit", "paid"];
+const ACCEPTED_PAYMENT_STATUSES = ["unpaid", "deposit", "paid", "partial"];
 const BUDGET_TIERS = ["economy", "standard", "luxury"];
+
+const optionalPaymentStatusField = z
+  .enum(ACCEPTED_PAYMENT_STATUSES, {
+    error: "Trạng thái thanh toán không hợp lệ (unpaid, deposit hoặc paid)!",
+  })
+  .transform((val) => (val === "partial" ? "deposit" : val))
+  .optional();
 
 const optionalUuidField = (errorMessage) =>
   z
@@ -83,11 +91,7 @@ export const createExpenseSchema = z.object({
   actual_amount: moneyField("Chi phí thực tế").default(0),
   paid_amount: moneyField("Số tiền đã thanh toán").default(0),
   due_date: optionalDateField,
-  payment_status: z
-    .enum(PAYMENT_STATUSES, {
-      error: "Trạng thái thanh toán không hợp lệ (unpaid, partial hoặc paid)!",
-    })
-    .optional(),
+  payment_status: optionalPaymentStatusField,
 });
 
 export const updateExpenseSchema = z
@@ -104,11 +108,7 @@ export const updateExpenseSchema = z
     actual_amount: moneyField("Chi phí thực tế").optional(),
     paid_amount: moneyField("Số tiền đã thanh toán").optional(),
     due_date: optionalDateField,
-    payment_status: z
-      .enum(PAYMENT_STATUSES, {
-        error: "Trạng thái thanh toán không hợp lệ (unpaid, partial hoặc paid)!",
-      })
-      .optional(),
+    payment_status: optionalPaymentStatusField,
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "Cần ít nhất một trường để cập nhật khoản chi.",
@@ -118,11 +118,7 @@ export const filterExpenseQuerySchema = z.object({
   wedding_id: z.string().uuid("Thông tin đám cưới không hợp lệ!"),
   category_id: optionalUuidField("Danh mục ngân sách không hợp lệ!"),
   vendor_id: optionalUuidField("Nhà cung cấp không hợp lệ!"),
-  payment_status: z
-    .enum(PAYMENT_STATUSES, {
-      error: "Trạng thái thanh toán không hợp lệ (unpaid, partial hoặc paid)!",
-    })
-    .optional(),
+  payment_status: optionalPaymentStatusField,
   search: z.string().trim().optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
