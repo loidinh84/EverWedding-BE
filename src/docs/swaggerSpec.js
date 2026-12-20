@@ -40,6 +40,14 @@ const swaggerSpec = {
       description:
         "Chatbot AI 2 chế độ (Khách mời 24/7 & Trợ lý cặp đôi), lọc câu hỏi ngoài phạm vi & che PII (SĐT/Email/STK) trước khi gửi LLM (EW-75)",
     },
+    {
+      name: "Gifts",
+      description: "Hộp quà mừng VietQR & Sổ vàng mừng cưới (gift_accounts, gifts)",
+    },
+    {
+      name: "Subscriptions",
+      description: "Bảng giá gói dịch vụ (Free / Pro / VIP), mã ưu đãi & thanh toán nâng cấp qua VietQR",
+    },
     { name: "Uploads", description: "Tải lên, liệt kê và xoá ảnh trên Cloudinary" },
     { name: "Feedbacks", description: "Gửi góp ý người dùng" },
   ],
@@ -362,6 +370,49 @@ const swaggerSpec = {
           lastMessage: { type: "string" },
           createdAt: { type: "string", format: "date-time" },
           updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      GiftAccount: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          bank_code: { type: "string", example: "VCB" },
+          account_number: { type: "string", example: "1028472918" },
+          account_name: { type: "string", example: "NGUYEN MINH ANH" },
+          qr_image: { type: "string", format: "uri" },
+          qr_url: { type: "string", format: "uri" },
+          is_enabled: { type: "boolean" },
+        },
+      },
+      Gift: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          guest_id: { type: "string", format: "uuid", nullable: true },
+          giver_name: { type: "string", example: "Gia đình Bác Hùng" },
+          amount: { type: "number", example: 5000000 },
+          message: { type: "string" },
+          status: { type: "string", enum: ["pending", "confirmed"] },
+          created_at: { type: "string", format: "date-time" },
+        },
+      },
+      SubscriptionOrder: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          order_code: { type: "string", example: "EW-A1B2C3" },
+          plan_id: { type: "string", enum: ["pro", "vip"] },
+          cycle_id: { type: "string", enum: ["event", "lifetime"] },
+          promo_code: { type: "string", nullable: true, example: "MUACUOI25" },
+          discount_percent: { type: "integer", example: 25 },
+          original_amount: { type: "number", example: 499000 },
+          final_amount: { type: "number", example: 374000 },
+          payment_method: { type: "string", example: "vietqr" },
+          transfer_note: { type: "string" },
+          status: { type: "string", enum: ["pending", "paid"] },
+          qr_url: { type: "string", format: "uri" },
         },
       },
     },
@@ -1838,6 +1889,222 @@ const swaggerSpec = {
           { name: "mode", in: "query", schema: { type: "string", enum: ["owner", "guest"] } },
         ],
         responses: { 200: { description: "System Prompt đã được làm sạch PII" } },
+      },
+    },
+    "/api/gifts/public/{slug}": {
+      get: {
+        tags: ["Gifts"],
+        summary: "Lấy Hộp quà mừng VietQR công khai & lời chúc đã xác nhận theo slug (không lộ số tiền mừng)",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          200: { description: "Danh sách tài khoản VietQR đang bật & lời chúc công khai" },
+          404: { description: "Không tìm thấy hồ sơ đám cưới" },
+        },
+      },
+      post: {
+        tags: ["Gifts"],
+        summary: "Khách mời gửi lời chúc & khai báo chuyển khoản mừng cưới (trạng thái pending chờ xác nhận)",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["giver_name"],
+                properties: {
+                  giver_name: { type: "string" },
+                  amount: { type: "number", minimum: 0, default: 0 },
+                  message: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Gửi lời chúc & ghi nhận mừng cưới thành công" },
+          403: { description: "Hộp quà mừng VietQR đang tạm đóng" },
+        },
+      },
+    },
+    "/api/gifts": {
+      get: {
+        tags: ["Gifts"],
+        summary: "Lấy Sổ vàng mừng cưới (gifts), tài khoản VietQR (accounts) và tổng hợp (summary)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["pending", "confirmed"] } },
+          { name: "search", in: "query", schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Danh sách khoản mừng, tài khoản VietQR & thống kê" } },
+      },
+      post: {
+        tags: ["Gifts"],
+        summary: "Ghi nhận khoản mừng cưới mới vào Sổ vàng (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "giver_name"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  guest_id: { type: "string", format: "uuid", nullable: true },
+                  giver_name: { type: "string" },
+                  amount: { type: "number", minimum: 0, default: 0 },
+                  message: { type: "string" },
+                  status: { type: "string", enum: ["pending", "confirmed"], default: "confirmed" },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Ghi nhận khoản mừng thành công" } },
+      },
+    },
+    "/api/gifts/{id}": {
+      patch: {
+        tags: ["Gifts"],
+        summary: "Cập nhật trạng thái (pending/confirmed), số tiền hoặc lời chúc của khoản mừng",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật khoản mừng thành công" } },
+      },
+      delete: {
+        tags: ["Gifts"],
+        summary: "Xoá một khoản mừng cưới khỏi Sổ vàng",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá khoản mừng cưới" } },
+      },
+    },
+    "/api/gifts/accounts": {
+      put: {
+        tags: ["Gifts"],
+        summary: "Tạo hoặc cập nhật tài khoản ngân hàng nhận mừng cưới VietQR",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "bank_code", "account_number", "account_name"],
+                properties: {
+                  id: { type: "string", format: "uuid", nullable: true },
+                  wedding_id: { type: "string", format: "uuid" },
+                  bank_code: { type: "string", example: "VCB" },
+                  account_number: { type: "string", example: "1028472918" },
+                  account_name: { type: "string", example: "NGUYEN MINH ANH" },
+                  is_enabled: { type: "boolean", default: true },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Đã lưu tài khoản VietQR" } },
+      },
+      post: {
+        tags: ["Gifts"],
+        summary: "Thêm tài khoản ngân hàng VietQR mới (kiểm tra hạn mức gói Free=1 / Pro=2 / VIP=không giới hạn)",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          201: { description: "Đã thêm tài khoản VietQR" },
+          403: { description: "Vượt giới hạn số tài khoản VietQR theo gói dịch vụ" },
+        },
+      },
+    },
+    "/api/gifts/accounts/{accountId}": {
+      delete: {
+        tags: ["Gifts"],
+        summary: "Xoá một tài khoản ngân hàng VietQR",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "accountId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá tài khoản VietQR" } },
+      },
+    },
+    "/api/subscriptions/plans": {
+      get: {
+        tags: ["Subscriptions"],
+        summary: "Lấy bảng giá gói dịch vụ EverWedding (Free / Pro / VIP), chu kỳ & mã ưu đãi (hỗ trợ song ngữ vi/en)",
+        parameters: [
+          { name: "lang", in: "query", schema: { type: "string", enum: ["vi", "en"], default: "vi" } },
+        ],
+        responses: { 200: { description: "Bảng giá gói dịch vụ & hạn mức tính năng" } },
+      },
+    },
+    "/api/subscriptions/me": {
+      get: {
+        tags: ["Subscriptions"],
+        summary: "Xem gói dịch vụ hiện tại (kèm limits) và lịch sử đơn nâng cấp của tài khoản",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Thông tin gói đang hoạt động & danh sách đơn hàng" } },
+      },
+    },
+    "/api/subscriptions/free": {
+      post: {
+        tags: ["Subscriptions"],
+        summary: "Kích hoạt Gói Cơ Bản (Free) — không hạ cấp nếu đang có gói Pro/VIP hoạt động",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: "Thông tin gói dịch vụ sau kích hoạt" } },
+      },
+    },
+    "/api/subscriptions/orders": {
+      post: {
+        tags: ["Subscriptions"],
+        summary: "Tạo đơn nâng cấp gói Pro/VIP kèm mã giảm giá & ảnh chuyển khoản VietQR",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["planId"],
+                properties: {
+                  planId: { type: "string", enum: ["pro", "vip"] },
+                  cycleId: { type: "string", enum: ["event", "lifetime"], default: "event" },
+                  promoCode: { type: "string", nullable: true, example: "MUACUOI25" },
+                  weddingId: { type: "string", format: "uuid", nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Tạo đơn hàng thành công kèm qr_url VietQR" },
+          400: { description: "Gói hoặc mã ưu đãi không hợp lệ" },
+        },
+      },
+    },
+    "/api/subscriptions/orders/{id}/confirm": {
+      post: {
+        tags: ["Subscriptions"],
+        summary: "Xác nhận thanh toán đơn hàng & kích hoạt gói Pro/VIP ngay lập tức (atomic transaction)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Thanh toán & kích hoạt gói thành công" },
+          404: { description: "Không tìm thấy đơn hàng hợp lệ" },
+        },
       },
     },
   },
