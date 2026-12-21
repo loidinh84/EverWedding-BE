@@ -212,44 +212,82 @@ const subscriptionService = {
     return serializeOrder(order);
   },
 
-  async confirmOrderPayment(userId, orderId) {
+  async confirmOrderPayment(actor, orderId) {
     assertValidUuid(orderId, "ID đơn hàng");
 
-    const order = await prisma.subscription_orders.findUnique({
-      where: { id: orderId },
-    });
+    const actorUserId = typeof actor === "string" ? actor : actor?.id;
+    const actorRole = typeof actor === "string" ? "couple" : actor?.role || "couple";
+    const isAdmin = actorRole === "admin";
 
-    if (!order || order.user_id !== userId) {
-      throw new AppError("Không tìm thấy đơn hàng hợp lệ.", 404);
-    }
-
-    const cycle =
-      getBillingCycleById(order.cycle_id) || getBillingCycleById("event");
-    const expiresAt = cycle.durationDays
-      ? new Date(Date.now() + cycle.durationDays * 24 * 60 * 60 * 1000)
-      : null;
+    const requireAdminApproval =
+      process.env.SUBSCRIPTION_REQUIRE_ADMIN_CONFIRM === "true" ||
+      (process.env.NODE_ENV === "production" &&
+        process.env.ALLOW_SELF_CONFIRM_SUBSCRIPTION !== "true");
 
     const result = await prisma.$transaction(async (tx) => {
-      const updatedOrder =
-        order.status === "paid"
-          ? order
-          : await tx.subscription_orders.update({
-              where: { id: order.id },
-              data: {
-                status: "paid",
-                paid_at: new Date(),
-              },
-            });
+      // Khóa hàng đơn hàng chống race-condition / xác nhận lặp đồng thời (BUG-S5-02)
+      await tx.$queryRaw`
+        SELECT id FROM subscription_orders WHERE id = ${orderId}::uuid FOR UPDATE
+      `;
+
+      const order = await tx.subscription_orders.findUnique({
+        where: { id: orderId },
+      });
+
+      if (!order || (!isAdmin && order.user_id !== actorUserId)) {
+        throw new AppError("Không tìm thấy đơn hàng hợp lệ.", 404);
+      }
+
+      if (!isAdmin && requireAdminApproval) {
+        throw new AppError(
+          "Chỉ Quản trị viên hoặc hệ thống đối soát mới có quyền kích hoạt đơn hàng nâng cấp!",
+          403
+        );
+      }
+
+      if (order.status === "cancelled" || order.status === "expired") {
+        throw new AppError(
+          "Đơn hàng đã bị hủy hoặc hết hạn, không thể xác nhận thanh toán.",
+          400
+        );
+      }
+
+      // Idempotency: đơn hàng đã thanh toán -> trả nguyên hiện trạng, KHÔNG gia hạn thêm & KHÔNG ghi trùng audit_logs
+      if (order.status === "paid") {
+        const existingSubscription = await tx.subscriptions.findUnique({
+          where: { user_id: order.user_id },
+        });
+        return {
+          updatedOrder: order,
+          subscription: existingSubscription,
+          alreadyPaid: true,
+        };
+      }
+
+      const cycle =
+        getBillingCycleById(order.cycle_id) || getBillingCycleById("event");
+      const now = new Date();
+      const expiresAt = cycle.durationDays
+        ? new Date(now.getTime() + cycle.durationDays * 24 * 60 * 60 * 1000)
+        : null;
+
+      const updatedOrder = await tx.subscription_orders.update({
+        where: { id: order.id },
+        data: {
+          status: "paid",
+          paid_at: now,
+        },
+      });
 
       const subscription = await tx.subscriptions.upsert({
-        where: { user_id: userId },
+        where: { user_id: order.user_id },
         create: {
-          user_id: userId,
+          user_id: order.user_id,
           wedding_id: order.wedding_id || null,
           plan_id: order.plan_id,
           cycle_id: order.cycle_id,
           status: "active",
-          started_at: new Date(),
+          started_at: now,
           expires_at: expiresAt,
         },
         update: {
@@ -257,35 +295,42 @@ const subscriptionService = {
           plan_id: order.plan_id,
           cycle_id: order.cycle_id,
           status: "active",
-          started_at: new Date(),
+          started_at: now,
           expires_at: expiresAt,
         },
       });
 
-      return { updatedOrder, subscription };
+      return { updatedOrder, subscription, alreadyPaid: false };
     });
 
-    await prisma.audit_logs
-      .create({
-        data: {
-          actor_id: userId,
-          action: "ACTIVATE_SUBSCRIPTION",
-          entity_type: "subscription_order",
-          entity_id: order.id,
-          new_value: {
-            orderCode: order.order_code,
-            planId: order.plan_id,
-            cycleId: order.cycle_id,
-            finalAmount: Math.round(Number(order.final_amount)),
-            activatedAt: new Date().toISOString(),
+    if (!result.alreadyPaid) {
+      await prisma.audit_logs
+        .create({
+          data: {
+            actor_id: actorUserId,
+            action: "ACTIVATE_SUBSCRIPTION",
+            entity_type: "subscription_order",
+            entity_id: result.updatedOrder.id,
+            new_value: {
+              orderCode: result.updatedOrder.order_code,
+              targetUserId: result.updatedOrder.user_id,
+              planId: result.updatedOrder.plan_id,
+              cycleId: result.updatedOrder.cycle_id,
+              finalAmount: Math.round(Number(result.updatedOrder.final_amount)),
+              activatedByRole: actorRole,
+              activatedAt: new Date().toISOString(),
+            },
           },
-        },
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
+    }
 
     return {
       order: serializeOrder(result.updatedOrder),
-      subscription: serializeSubscription(result.subscription),
+      subscription: result.subscription
+        ? serializeSubscription(result.subscription)
+        : null,
+      idempotent: result.alreadyPaid,
     };
   },
 };

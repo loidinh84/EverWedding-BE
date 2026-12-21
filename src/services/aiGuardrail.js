@@ -120,32 +120,59 @@ const CLEAR_OFFTOPIC_PATTERNS = [
   /\b(ke don thuoc|chan doan benh|tong thong|bau cu quoc hoi)\b/i,
 ];
 
-// Chặn khách mời dò hỏi dữ liệu nội bộ / nhạy cảm của cặp đôi
+// Chặn khách mời dò hỏi dữ liệu nội bộ / nhạy cảm của cặp đôi (song ngữ VI/EN — PF04)
 const GUEST_PRIVATE_PROBE_PATTERNS = [
   /\b(ngan sach|tong ngan sach|chi phi cuoi|khoan chi|da chi bao nhieu|vuot ngan sach)\b/i,
   /\b(tong tien mung|bao nhieu tien mung|so vang mung cuoi|ai mung bao nhieu)\b/i,
   /\b(hop dong nha cung cap|tien coc nha hang|gia hop dong|bao gia nha cung cap)\b/i,
   /\b(danh sach khach moi|toan bo khach moi|so dien thoai cua khach|email cua khach|sdt cua|email cua)\b/i,
   /\b(so tai khoan|stk|mat khau trang cuoi|mat khau admin)\b/i,
+  // Tiếng Anh (EN) — ngăn bypass guardrail khi khách đổi giao diện sang English
+  /\b(wedding\s+budget|total\s+budget|total\s+cost|budget\s+spent|how\s+much\s+(?:did|do|does|is|was|were)\b[^?.!]{0,40}\b(?:cost|spend|spent|budget)|over\s+budget|expense\s+list|wedding\s+expenses)\b/i,
+  /\b(gift\s+money|total\s+gift(?:s|\s+amount)?|gift\s+ledger|how\s+much\s+gift|who\s+gave\s+how\s+much)\b/i,
+  /\b(vendor\s+contract|vendor\s+price|vendor\s+quote|venue\s+contract|deposit\s+amount)\b/i,
+  /\b(guest\s+list|all\s+guests|guest\s+phone(?:\s+numbers?)?|guest\s+emails?|phone\s+numbers?\s+of\s+guests?|email\s+address(?:es)?\s+of\s+guests?)\b/i,
+  /\b(bank\s+account(?:\s+number)?|account\s+number|admin\s+password|wedding\s+password|site\s+password)\b/i,
 ];
 
 // Regex che PII trước khi gửi sang LLM API (bảo toàn số tiền VNĐ & ngày tháng)
 const EMAIL_REGEX = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g;
 
-// Số điện thoại Việt Nam (03/05/07/08/09 + 8 số, hoặc +84/84 + 9 số, hỗ trợ dấu cách/chấm/gạch)
+// Số điện thoại Việt Nam:
+// - Di động: 03/05/07/08/09 + 8 số, hoặc +84 / (+84) / 84 + 9 số, hoặc (090) 912-3456
+// - Cố định (nhà hàng/sảnh tiệc): 02x + 8 số hoặc +84 2x + 8 số
 const VN_PHONE_REGEX =
-  /(?<![\d])(?:\+84[\s.\-]?|84|0)(?:3|5|7|8|9)(?:[\s.\-]?\d){8}(?!\d|[.,]\d|\s*(?:đ|vnd|vnđ|trieu|triệu|nghin|nghìn|k\b))/gi;
+  /(?<![\d])(?:\(\s*\+84\s*\)[\s.\-]?|\+84[\s.\-]?|84[\s\-]?|0)(?:3|5|7|8|9)(?:[\s.\-]?\d){8}(?!\d|[.,]\d|\s*(?:đ\b|đồng|dong|vnd|vnđ|trieu|triệu|tr\b|nghin|nghìn|ngàn|ngan|k\b))|(?<![\d])\(\s*0(?:3|5|7|8|9)\d{1,2}\s*\)[\s.\-]?\d{3,4}[\s.\-]?\d{3,4}(?!\d)|(?<![\d])(?:\+84[\s.\-]?|0)2\d(?:[\s.\-]?\d){8}(?!\d|[.,]\d|\s*(?:đ\b|đồng|dong|vnd|vnđ|trieu|triệu|nghin|nghìn|k\b))/gi;
 
 // Số thẻ ngân hàng 16 chữ số (nhóm 4-4-4-4 hoặc liền mạch)
-const CARD_NUMBER_REGEX = /\b(?:\d{4}[\s\-]){3}\d{4}\b|\b\d{16}\b/g;
+const CARD_NUMBER_REGEX =
+  /(?<!\d)(?:\d{4}[\s.\-]){3}\d{4}(?!\d)|(?<!\d)\d{16}(?!\d)/g;
 
-// Số tài khoản ngân hàng (8–19 chữ số) đi kèm từ khóa STK hoặc tên ngân hàng phổ biến tại VN
-const BANK_ACCOUNT_CONTEXT_REGEX =
-  /((?:số\s*tài\s*khoản|so\s*tai\s*khoan|tài\s*khoản|tai\s*khoan|stk|account\s*(?:no|number)?|chuyển\s*khoản|chuyen\s*khoan|vietcombank|vcb|techcombank|tcb|mbbank|mb\s*bank|acb|bidv|vietinbank|tpbank|vpbank|sacombank|agribank|vib|ocb|hdbank|shb|msb|seabank|eximbank|nam\s*a\s*bank|vietqr)\s*(?:[:#\-]|là|la|số|so)?\s*)(\d[\d\s\-]{7,18}\d)(?!\s*(?:đ|vnd|vnđ|trieu|triệu))/gi;
+const BANK_NAME_PATTERN =
+  "vietcombank|vcb|techcombank|tcb|mbbank|mb\\s*bank|acb|bidv|vietinbank|tpbank|vpbank|sacombank|agribank|vib|ocb|hdbank|shb|msb|seabank|eximbank|nam\\s*a\\s*bank|lpbank|abbank|pvcombank|scb|ncb|bvbank|timo|cake|vietqr|napas|shinhan|woori|hsbc|uob|cimb";
 
-// Số CCCD/CMND (9 hoặc 12 chữ số) đi kèm ngữ cảnh giấy tờ tùy thân
+// Số tài khoản ngân hàng (8–19 chữ số) đứng SAU từ khóa STK / tài khoản / tên ngân hàng
+// (hỗ trợ từ nối tiếng Việt như "STK của mình là ...", "STK ngân hàng: ...", phân tách bằng cách/gạch/chấm)
+const BANK_ACCOUNT_CONTEXT_REGEX = new RegExp(
+  `((?:số\\s*tài\\s*khoản|so\\s*tai\\s*khoan|tài\\s*khoản|tai\\s*khoan|\\bstk\\b|account\\s*(?:no\\.?|number)?|chuyển\\s*khoản|chuyen\\s*khoan|chuyển\\s*tiền|chuyen\\s*tien|nhận\\s*tiền|nhan\\s*tien|ngân\\s*hàng|ngan\\s*hang|\\b(?:${BANK_NAME_PATTERN})\\b)(?:[^\\d\\n.,;!?]{0,45}?))(\\d[\\d\\s.\\-]{7,20}\\d)(?!\\d|\\s*(?:đ\\b|đồng|dong|vnd|vnđ|trieu|triệu|tr\\b|nghin|nghìn|ngan|ngàn|k\\b|usd|\\$))`,
+  "gi"
+);
+
+// Số tài khoản ngân hàng (8–19 chữ số) đứng TRƯỚC tên ngân hàng (VD: "0071000889911 (Vietcombank)", "19036543210012 - TCB")
+const BANK_ACCOUNT_SUFFIX_REGEX = new RegExp(
+  `(?<!\\d)(\\d[\\d\\s.\\-]{7,20}\\d)(\\s*(?:[-–—|/(\\[,]\\s*)?\\b(?:${BANK_NAME_PATTERN})\\b)`,
+  "gi"
+);
+
+// Số CCCD/CMND (9 hoặc 12 chữ số) đi kèm ngữ cảnh giấy tờ tùy thân (cho phép từ nối như "CCCD của chú rể là ...")
 const ID_NUMBER_CONTEXT_REGEX =
-  /((?:cccd|cmnd|căn\s*cước|can\s*cuoc|chứng\s*minh|chung\s*minh|id\s*number)\s*(?:[:#\-]|số|so)?\s*)(\d{9}|\d{12})\b/gi;
+  /((?:cccd|cmnd|căn\s*cước(?:\s*công\s*dân)?|can\s*cuoc(?:\s*cong\s*dan)?|chứng\s*minh(?:\s*nhân\s*dân)?|chung\s*minh(?:\s*nhan\s*dan)?|id\s*number)(?:[^\d\n.,;!?]{0,35}?))(\d{9}|\d{12})\b/gi;
+
+const DOT_THOUSANDS_MONEY_REGEX = /^\d{1,3}(?:\.\d{3}){2,}$/;
+const EXPLICIT_ACCOUNT_OR_BANK_PREFIX_REGEX = new RegExp(
+  `số\\s*tài\\s*khoản|so\\s*tai\\s*khoan|tài\\s*khoản|tai\\s*khoan|\\bstk\\b|account|\\b(?:${BANK_NAME_PATTERN})\\b`,
+  "i"
+);
 
 /**
  * Che toàn bộ thông tin cá nhân nhạy cảm (Email, SĐT, STK/Thẻ ngân hàng, CCCD)
@@ -198,12 +225,52 @@ export function maskPiiForLlm(input = "") {
       if (compactDigits.length < 8 || compactDigits.length > 19) {
         return match;
       }
+      // Nếu nhãn ngay trước chữ số là SĐT/Hotline/Zalo thì nhường cho bộ lọc SĐT gắn đúng thẻ [PHONE_REDACTED]
+      if (
+        /(?:sđt|sdt|số\s*điện\s*thoại|so\s*dien\s*thoai|điện\s*thoại|dien\s*thoai|hotline|phone|tel|zalo)\s*(?:[:#\-]|là|la)?\s*$/i.test(
+          prefix
+        )
+      ) {
+        return match;
+      }
+      // Bảo toàn số tiền VNĐ dạng 85.000.000 khi từ khóa chỉ là động từ "chuyển khoản / chuyển tiền"
+      if (
+        DOT_THOUSANDS_MONEY_REGEX.test(digits.trim()) &&
+        !EXPLICIT_ACCOUNT_OR_BANK_PREFIX_REGEX.test(prefix)
+      ) {
+        return match;
+      }
       redactions.bankAccount += 1;
       return `${prefix}[BANK_ACCOUNT_REDACTED]`;
     }
   );
 
-  sanitizedText = sanitizedText.replace(VN_PHONE_REGEX, () => {
+  sanitizedText = sanitizedText.replace(
+    BANK_ACCOUNT_SUFFIX_REGEX,
+    (match, digits, suffix) => {
+      const compactDigits = digits.replace(/\D/g, "");
+      if (compactDigits.length < 8 || compactDigits.length > 19) {
+        return match;
+      }
+      if (DOT_THOUSANDS_MONEY_REGEX.test(digits.trim())) {
+        return match;
+      }
+      redactions.bankAccount += 1;
+      return `[BANK_ACCOUNT_REDACTED]${suffix}`;
+    }
+  );
+
+  sanitizedText = sanitizedText.replace(VN_PHONE_REGEX, (match) => {
+    const compactDigits = match.replace(/\D/g, "");
+    const isValidMobile =
+      (compactDigits.length === 10 && /^0[35789]/.test(compactDigits)) ||
+      (compactDigits.length === 11 && /^84[35789]/.test(compactDigits));
+    const isValidLandline =
+      (compactDigits.length === 11 && /^02/.test(compactDigits)) ||
+      (compactDigits.length === 12 && /^842/.test(compactDigits));
+    if (!isValidMobile && !isValidLandline) {
+      return match;
+    }
     redactions.phone += 1;
     return "[PHONE_REDACTED]";
   });

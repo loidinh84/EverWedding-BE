@@ -65,12 +65,14 @@ const subscriptionController = {
   async confirmOrderPayment(req, res, next) {
     try {
       const data = await subscriptionService.confirmOrderPayment(
-        req.user.id,
+        req.user,
         req.params.id
       );
       res.status(200).json({
         status: "success",
-        message: "Thanh toán & kích hoạt gói thành công!",
+        message: data.idempotent
+          ? "Đơn hàng đã được xác nhận thanh toán trước đó."
+          : "Thanh toán & kích hoạt gói thành công!",
         data,
       });
     } catch (err) {
