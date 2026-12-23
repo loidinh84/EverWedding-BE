@@ -2104,6 +2104,66 @@ const swaggerSpec = {
         responses: { 200: { description: "System Prompt đã được làm sạch PII" } },
       },
     },
+    "/api/ai/tools/execute": {
+      post: {
+        tags: ["AI Chatbot"],
+        summary: "Thực thi hoặc hủy bản ghi nháp từ AI Tool Calling (EW-90 — Draft & Confirm)",
+        description:
+          "Chỉ cho phép tài khoản đã đăng nhập ở chế độ owner với quyền ghi (owner/editor/admin). Mọi thao tác ghi (add_guest_draft, add_expense_draft, update_wedding_draft, add_task_draft) bắt buộc confirmedByUser = true và ghi vết vào chat_tool_logs (đã che PII).",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["toolName", "weddingId"],
+                properties: {
+                  toolName: {
+                    type: "string",
+                    enum: [
+                      "add_guest_draft",
+                      "add_expense_draft",
+                      "update_wedding_draft",
+                      "add_task_draft",
+                    ],
+                  },
+                  weddingId: { type: "string", format: "uuid" },
+                  sessionId: { type: "string", format: "uuid" },
+                  toolLogId: { type: "string", format: "uuid" },
+                  confirmedByUser: { type: "boolean", example: true },
+                  action: { type: "string", enum: ["execute", "cancel"], default: "execute" },
+                  input: { type: "object", additionalProperties: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Thực thi hoặc hủy bản ghi nháp thành công và đã ghi chat_tool_logs" },
+          400: { description: "Thiếu xác nhận confirmedByUser = true hoặc dữ liệu không hợp lệ" },
+          401: { description: "Chưa đăng nhập" },
+          403: { description: "Chế độ Guest hoặc vai trò Viewer không có quyền ghi" },
+        },
+      },
+    },
+    "/api/ai/tools/logs": {
+      get: {
+        tags: ["AI Chatbot"],
+        summary: "Tra cứu nhật ký Tool Calling (chat_tool_logs) và thống kê llm_usage_logs (EW-90)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "weddingId", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "sessionId", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 30 } },
+        ],
+        responses: {
+          200: { description: "Danh sách chat_tool_logs và tổng hợp llm_usage_logs" },
+          401: { description: "Chưa đăng nhập" },
+          403: { description: "Không có quyền truy cập sự kiện" },
+        },
+      },
+    },
     "/api/gifts/public/{slug}": {
       get: {
         tags: ["Gifts"],

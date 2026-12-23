@@ -1,10 +1,13 @@
 import aiService from "../services/aiService.js";
+import aiToolService from "../services/aiToolService.js";
 import {
   chatRequestSchema,
   createSessionSchema,
+  executeAiToolSchema,
   promptQuerySchema,
   sessionChatRequestSchema,
   sessionQuerySchema,
+  toolLogsQuerySchema,
 } from "../dtos/aiDto.js";
 
 const aiController = {
@@ -114,6 +117,36 @@ const aiController = {
         validated,
         req.user || null
       );
+      res.status(200).json({
+        status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async executeTool(req, res, next) {
+    try {
+      const validated = executeAiToolSchema.parse(req.body || {});
+      const data = await aiToolService.executeAiTool({
+        ...validated,
+        user: req.user || null,
+      });
+      res.status(200).json({
+        status: "success",
+        message: data.detail || "Thực thi công cụ AI thành công.",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async getToolLogs(req, res, next) {
+    try {
+      const validated = toolLogsQuerySchema.parse(req.query || {});
+      const data = await aiToolService.getAiToolLogs(validated, req.user);
       res.status(200).json({
         status: "success",
         data,

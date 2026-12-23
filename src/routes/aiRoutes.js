@@ -67,5 +67,15 @@ router.delete("/sessions", authenticate, aiController.clearAllSessions);
 // Xem trước System Prompt đã nhúng ngữ cảnh & che PII
 router.get("/prompt", optionalAuthenticate, aiController.getSystemPrompt);
 
+// Tool Calling (Draft & Confirm): thực thi hoặc hủy bản ghi nháp + tra cứu log chat_tool_logs & llm_usage_logs
+router.post(
+  "/tools/execute",
+  optionalAuthenticate,
+  requireAiEnabled,
+  aiChatRateLimiter,
+  aiController.executeTool
+);
+router.get("/tools/logs", authenticate, aiController.getToolLogs);
+
 export default router;
 

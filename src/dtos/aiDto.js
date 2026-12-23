@@ -135,3 +135,38 @@ export const promptQuerySchema = z.preprocess(
   })
 );
 
+export const executeAiToolSchema = z.preprocess(
+  (raw = {}) => {
+    const base = normalizeAliases(raw);
+    return {
+      ...base,
+      toolName: raw?.toolName ?? raw?.tool_name,
+      toolLogId: raw?.toolLogId ?? raw?.tool_log_id,
+      confirmedByUser: raw?.confirmedByUser ?? raw?.confirmed_by_user,
+    };
+  },
+  z.object({
+    toolName: z
+      .string()
+      .trim()
+      .min(1, "Vui lòng chỉ định tên công cụ (toolName)!"),
+    input: z.record(z.string(), z.any()).default({}),
+    weddingId: optionalUuidField("weddingId phải là UUID hợp lệ!"),
+    weddingSlug: optionalTrimmedString,
+    sessionId: optionalUuidField("sessionId phải là UUID hợp lệ!"),
+    toolLogId: optionalUuidField("toolLogId phải là UUID hợp lệ!"),
+    confirmedByUser: z.boolean().default(false),
+    action: z.enum(["execute", "cancel"]).default("execute"),
+    mode: z.enum(["owner", "guest"]).optional(),
+  })
+);
+
+export const toolLogsQuerySchema = z.preprocess(
+  normalizeAliases,
+  z.object({
+    weddingId: optionalUuidField("weddingId phải là UUID hợp lệ!"),
+    sessionId: optionalUuidField("sessionId phải là UUID hợp lệ!"),
+    limit: z.coerce.number().int().min(1).max(100).default(30),
+  })
+);
+
