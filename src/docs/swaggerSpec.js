@@ -49,10 +49,6 @@ const swaggerSpec = {
       description: "Bảng giá gói dịch vụ (Free / Pro / VIP), mã ưu đãi & thanh toán nâng cấp qua VietQR",
     },
     {
- feature/EW-81-supplier-contract
-      name: "Vendors",
-      description: "Quản lý nhà cung cấp, danh mục dịch vụ, hợp đồng & nhắc hạn thanh toán/đặt cọc (EW-81)",
-
       name: "Tasks",
       description:
         "Checklist công việc cưới theo mốc thời gian (12m, 6m, 3m, 1m, 1w, wedding_day), khởi tạo tự động từ mẫu & thống kê tiến độ",
@@ -61,7 +57,10 @@ const swaggerSpec = {
       name: "Albums",
       description:
         "Album ảnh cưới Cloudinary, cổng khách mời tải ảnh có kiểm duyệt (is_approved) & xử lý báo cáo vi phạm (photo_reports)",
- develop
+    },
+    {
+      name: "Vendors",
+      description: "Quản lý nhà cung cấp, danh mục dịch vụ, hợp đồng & nhắc hạn thanh toán/đặt cọc (EW-81)",
     },
     { name: "Uploads", description: "Tải lên, liệt kê và xoá ảnh trên Cloudinary" },
     { name: "Feedbacks", description: "Gửi góp ý người dùng" },
@@ -430,7 +429,6 @@ const swaggerSpec = {
           qr_url: { type: "string", format: "uri" },
         },
       },
- feature/EW-81-supplier-contract
       ServiceCategory: {
         type: "object",
         properties: {
@@ -509,7 +507,8 @@ const swaggerSpec = {
           paidAmount: { type: "number" },
           remainingAmount: { type: "number" },
           message: { type: "string" },
-
+        },
+      },
       TaskTemplate: {
         type: "object",
         properties: {
@@ -627,7 +626,6 @@ const swaggerSpec = {
           reason: { type: "string" },
           status: { type: "string", enum: ["open", "resolved", "dismissed"] },
           created_at: { type: "string", format: "date-time" },
- develop
         },
       },
     },
@@ -2322,7 +2320,6 @@ const swaggerSpec = {
         },
       },
     },
- feature/EW-81-supplier-contract
     "/api/vendors/categories": {
       get: {
         tags: ["Vendors"],
@@ -2333,46 +2330,6 @@ const swaggerSpec = {
       post: {
         tags: ["Vendors"],
         summary: "Tạo danh mục dịch vụ mới",
-
-    "/api/tasks/templates": {
-      get: {
-        tags: ["Tasks"],
-        summary: "Lấy danh sách mẫu Checklist công việc theo 6 mốc thời gian cưới (12m, 6m, 3m, 1m, 1w, wedding_day)",
-        security: [{ bearerAuth: [] }],
-        responses: {
-          200: {
-            description: "Danh sách mẫu checklist chuẩn Việt Nam (tự động khởi tạo nếu DB chưa có)",
-          },
-        },
-      },
-    },
-    "/api/tasks/summary": {
-      get: {
-        tags: ["Tasks"],
-        summary: "Thống kê tiến độ Checklist theo mốc thời gian, nhóm công việc, quá hạn & sắp đến hạn",
-        security: [{ bearerAuth: [] }],
-        parameters: [
-          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
-        ],
-        responses: {
-          200: {
-            description: "Báo cáo tổng quan tiến độ công việc",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/TaskSummary" },
-              },
-            },
-          },
-        },
-      },
-    },
-    "/api/tasks/init": {
-      post: {
-        tags: ["Tasks"],
-        summary: "Tự động khởi tạo danh sách Checklist từ mẫu & tính hạn chót (due_date) theo ngày cưới",
-        description:
-          "Sinh các công việc từ task_templates / task_template_items theo công thức due_date = wedding_date + offset_days (idempotent: bỏ qua các tiêu đề đã tồn tại).",
- develop
         security: [{ bearerAuth: [] }],
         requestBody: {
           required: true,
@@ -2380,30 +2337,16 @@ const swaggerSpec = {
             "application/json": {
               schema: {
                 type: "object",
- feature/EW-81-supplier-contract
                 required: ["name"],
                 properties: {
                   name: { type: "string", maxLength: 100 },
                   icon: { type: "string", maxLength: 50 },
-
-                required: ["wedding_id"],
-                properties: {
-                  wedding_id: { type: "string", format: "uuid" },
-                  milestones: {
-                    type: "array",
-                    items: {
-                      type: "string",
-                      enum: ["12m", "6m", "3m", "1m", "1w", "wedding_day"],
-                    },
-                  },
- develop
                 },
               },
             },
           },
         },
         responses: {
- feature/EW-81-supplier-contract
           201: { description: "Tạo danh mục dịch vụ thành công" },
           409: { description: "Trùng tên danh mục dịch vụ" },
         },
@@ -2467,7 +2410,236 @@ const swaggerSpec = {
         tags: ["Vendors"],
         summary: "Quét và tạo thông báo nhắc hạn thanh toán/đặt cọc vào bảng notifications (chống trùng)",
         security: [{ bearerAuth: [] }],
-
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  days: { type: "integer", default: 7, minimum: 1, maximum: 365 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Đã xử lý & tạo thông báo nhắc hạn" } },
+      },
+    },
+    "/api/vendors": {
+      get: {
+        tags: ["Vendors"],
+        summary: "Danh sách nhà cung cấp của đám cưới (lọc danh mục, trạng thái, tìm kiếm & phân trang)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "service_category_id", in: "query", schema: { type: "string", format: "uuid" } },
+          {
+            name: "status",
+            in: "query",
+            schema: { type: "string", enum: ["considering", "contacted", "booked", "completed", "cancelled"] },
+          },
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 20 } },
+        ],
+        responses: { 200: { description: "Danh sách nhà cung cấp kèm hợp đồng & tiến độ thanh toán" } },
+      },
+      post: {
+        tags: ["Vendors"],
+        summary: "Thêm nhà cung cấp mới (hỗ trợ đính kèm hợp đồng, validate SĐT & email)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "name"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  service_category_id: { type: "string", format: "uuid", nullable: true },
+                  name: { type: "string", maxLength: 255 },
+                  phone: { type: "string", nullable: true },
+                  email: { type: "string", format: "email", nullable: true },
+                  address: { type: "string", nullable: true },
+                  note: { type: "string", nullable: true },
+                  status: {
+                    type: "string",
+                    enum: ["considering", "contacted", "booked", "completed", "cancelled"],
+                    default: "considering",
+                  },
+                  contract: { $ref: "#/components/schemas/VendorContract" },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Thêm nhà cung cấp thành công" } },
+      },
+    },
+    "/api/vendors/{id}": {
+      get: {
+        tags: ["Vendors"],
+        summary: "Chi tiết nhà cung cấp, hợp đồng, lịch thanh toán & công việc liên quan",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Thông tin chi tiết nhà cung cấp" } },
+      },
+      patch: {
+        tags: ["Vendors"],
+        summary: "Cập nhật thông tin nhà cung cấp (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật thành công" } },
+      },
+      delete: {
+        tags: ["Vendors"],
+        summary: "Xoá nhà cung cấp (tự động gỡ liên kết vendor_id trên expenses & tasks)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Xoá nhà cung cấp thành công" } },
+      },
+    },
+    "/api/vendors/{id}/contract": {
+      put: {
+        tags: ["Vendors"],
+        summary: "Tạo hoặc cập nhật thông tin hợp đồng của nhà cung cấp (tự chuyển booked khi ký)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/VendorContract" },
+            },
+          },
+        },
+        responses: { 200: { description: "Lưu hợp đồng thành công" } },
+      },
+    },
+    "/api/vendors/{id}/payments": {
+      get: {
+        tags: ["Vendors"],
+        summary: "Lấy lịch các đợt đặt cọc / thanh toán gắn với nhà cung cấp",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Danh sách đợt thanh toán của nhà cung cấp" } },
+      },
+      post: {
+        tags: ["Vendors"],
+        summary: "Tạo đợt đặt cọc/thanh toán cho nhà cung cấp (đồng bộ trực tiếp bảng expenses & cảnh báo ngân sách)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["title"],
+                properties: {
+                  category_id: { type: "string", format: "uuid", nullable: true },
+                  title: { type: "string", maxLength: 255 },
+                  estimated_amount: { type: "number", minimum: 0 },
+                  actual_amount: { type: "number", minimum: 0 },
+                  paid_amount: { type: "number", minimum: 0 },
+                  due_date: { type: "string", format: "date", nullable: true },
+                  payment_status: { type: "string", enum: ["unpaid", "deposit", "paid"] },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Tạo đợt thanh toán thành công kèm budgetAlerts" } },
+      },
+    },
+    "/api/vendors/payments/{expenseId}": {
+      patch: {
+        tags: ["Vendors"],
+        summary: "Cập nhật tiến độ đặt cọc/thanh toán & hạn thanh toán của một đợt chi nhà cung cấp",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "expenseId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật đợt thanh toán thành công kèm budgetAlerts" } },
+      },
+    },
+    "/api/tasks/templates": {
+      get: {
+        tags: ["Tasks"],
+        summary: "Lấy danh sách mẫu Checklist công việc theo 6 mốc thời gian cưới (12m, 6m, 3m, 1m, 1w, wedding_day)",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Danh sách mẫu checklist chuẩn Việt Nam (tự động khởi tạo nếu DB chưa có)",
+          },
+        },
+      },
+    },
+    "/api/tasks/summary": {
+      get: {
+        tags: ["Tasks"],
+        summary: "Thống kê tiến độ Checklist theo mốc thời gian, nhóm công việc, quá hạn & sắp đến hạn",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: {
+            description: "Báo cáo tổng quan tiến độ công việc",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/TaskSummary" },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/tasks/init": {
+      post: {
+        tags: ["Tasks"],
+        summary: "Tự động khởi tạo danh sách Checklist từ mẫu & tính hạn chót (due_date) theo ngày cưới",
+        description:
+          "Sinh các công việc từ task_templates / task_template_items theo công thức due_date = wedding_date + offset_days (idempotent: bỏ qua các tiêu đề đã tồn tại).",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  milestones: {
+                    type: "array",
+                    items: {
+                      type: "string",
+                      enum: ["12m", "6m", "3m", "1m", "1w", "wedding_day"],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
           201: { description: "Khởi tạo checklist thành công kèm summary mới nhất" },
           403: { description: "Viewer hoặc người ngoài không có quyền khởi tạo" },
         },
@@ -2617,49 +2789,12 @@ const swaggerSpec = {
         parameters: [
           { name: "photoId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
         ],
- develop
         requestBody: {
           required: true,
           content: {
             "application/json": {
               schema: {
                 type: "object",
- feature/EW-81-supplier-contract
-                required: ["wedding_id"],
-                properties: {
-                  wedding_id: { type: "string", format: "uuid" },
-                  days: { type: "integer", default: 7, minimum: 1, maximum: 365 },
-                },
-              },
-            },
-          },
-        },
-        responses: { 200: { description: "Đã xử lý & tạo thông báo nhắc hạn" } },
-      },
-    },
-    "/api/vendors": {
-      get: {
-        tags: ["Vendors"],
-        summary: "Danh sách nhà cung cấp của đám cưới (lọc danh mục, trạng thái, tìm kiếm & phân trang)",
-        security: [{ bearerAuth: [] }],
-        parameters: [
-          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
-          { name: "service_category_id", in: "query", schema: { type: "string", format: "uuid" } },
-          {
-            name: "status",
-            in: "query",
-            schema: { type: "string", enum: ["considering", "contacted", "booked", "completed", "cancelled"] },
-          },
-          { name: "search", in: "query", schema: { type: "string" } },
-          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
-          { name: "limit", in: "query", schema: { type: "integer", default: 20 } },
-        ],
-        responses: { 200: { description: "Danh sách nhà cung cấp kèm hợp đồng & tiến độ thanh toán" } },
-      },
-      post: {
-        tags: ["Vendors"],
-        summary: "Thêm nhà cung cấp mới (hỗ trợ đính kèm hợp đồng, validate SĐT & email)",
-
                 required: ["reason"],
                 properties: {
                   reporter_name: { type: "string", maxLength: 255 },
@@ -2688,7 +2823,6 @@ const swaggerSpec = {
       post: {
         tags: ["Albums"],
         summary: "Tạo Album ảnh mới (owner/editor/admin)",
- develop
         security: [{ bearerAuth: [] }],
         requestBody: {
           required: true,
@@ -2696,44 +2830,6 @@ const swaggerSpec = {
             "application/json": {
               schema: {
                 type: "object",
- feature/EW-81-supplier-contract
-                required: ["wedding_id", "name"],
-                properties: {
-                  wedding_id: { type: "string", format: "uuid" },
-                  service_category_id: { type: "string", format: "uuid", nullable: true },
-                  name: { type: "string", maxLength: 255 },
-                  phone: { type: "string", nullable: true },
-                  email: { type: "string", format: "email", nullable: true },
-                  address: { type: "string", nullable: true },
-                  note: { type: "string", nullable: true },
-                  status: {
-                    type: "string",
-                    enum: ["considering", "contacted", "booked", "completed", "cancelled"],
-                    default: "considering",
-                  },
-                  contract: { $ref: "#/components/schemas/VendorContract" },
-                },
-              },
-            },
-          },
-        },
-        responses: { 201: { description: "Thêm nhà cung cấp thành công" } },
-      },
-    },
-    "/api/vendors/{id}": {
-      get: {
-        tags: ["Vendors"],
-        summary: "Chi tiết nhà cung cấp, hợp đồng, lịch thanh toán & công việc liên quan",
-        security: [{ bearerAuth: [] }],
-        parameters: [
-          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
-        ],
-        responses: { 200: { description: "Thông tin chi tiết nhà cung cấp" } },
-      },
-      patch: {
-        tags: ["Vendors"],
-        summary: "Cập nhật thông tin nhà cung cấp (owner/editor/admin)",
-
                 required: ["wedding_id", "title"],
                 properties: {
                   wedding_id: { type: "string", format: "uuid" },
@@ -2760,36 +2856,19 @@ const swaggerSpec = {
       patch: {
         tags: ["Albums"],
         summary: "Đổi tên Album ảnh",
- develop
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
         ],
- feature/EW-81-supplier-contract
-        responses: { 200: { description: "Cập nhật thành công" } },
-      },
-      delete: {
-        tags: ["Vendors"],
-        summary: "Xoá nhà cung cấp (tự động gỡ liên kết vendor_id trên expenses & tasks)",
         responses: { 200: { description: "Cập nhật album thành công" } },
       },
       delete: {
         tags: ["Albums"],
         summary: "Xoá Album ảnh & tự động dọn ảnh tương ứng trên Cloudinary",
- develop
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
         ],
- feature/EW-81-supplier-contract
-        responses: { 200: { description: "Xoá nhà cung cấp thành công" } },
-      },
-    },
-    "/api/vendors/{id}/contract": {
-      put: {
-        tags: ["Vendors"],
-        summary: "Tạo hoặc cập nhật thông tin hợp đồng của nhà cung cấp (tự chuyển booked khi ký)",
-
         responses: { 200: { description: "Đã xoá album & dọn tài nguyên Cloudinary" } },
       },
     },
@@ -2797,7 +2876,6 @@ const swaggerSpec = {
       post: {
         tags: ["Albums"],
         summary: "Cặp đôi/Editor tải ảnh lên Cloudinary vào Album (mặc định is_approved = true) hoặc gắn URL có sẵn",
- develop
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
@@ -2805,32 +2883,6 @@ const swaggerSpec = {
         requestBody: {
           required: true,
           content: {
- feature/EW-81-supplier-contract
-            "application/json": {
-              schema: { $ref: "#/components/schemas/VendorContract" },
-            },
-          },
-        },
-        responses: { 200: { description: "Lưu hợp đồng thành công" } },
-      },
-    },
-    "/api/vendors/{id}/payments": {
-      get: {
-        tags: ["Vendors"],
-        summary: "Lấy lịch các đợt đặt cọc / thanh toán gắn với nhà cung cấp",
-        security: [{ bearerAuth: [] }],
-        parameters: [
-          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
-        ],
-        responses: { 200: { description: "Danh sách đợt thanh toán của nhà cung cấp" } },
-      },
-      post: {
-        tags: ["Vendors"],
-        summary: "Tạo đợt đặt cọc/thanh toán cho nhà cung cấp (đồng bộ trực tiếp bảng expenses & cảnh báo ngân sách)",
-        security: [{ bearerAuth: [] }],
-        parameters: [
-          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
-
             "multipart/form-data": {
               schema: {
                 type: "object",
@@ -2869,7 +2921,6 @@ const swaggerSpec = {
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: "photoId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
- develop
         ],
         requestBody: {
           required: true,
@@ -2877,34 +2928,6 @@ const swaggerSpec = {
             "application/json": {
               schema: {
                 type: "object",
- feature/EW-81-supplier-contract
-                required: ["title"],
-                properties: {
-                  category_id: { type: "string", format: "uuid", nullable: true },
-                  title: { type: "string", maxLength: 255 },
-                  estimated_amount: { type: "number", minimum: 0 },
-                  actual_amount: { type: "number", minimum: 0 },
-                  paid_amount: { type: "number", minimum: 0 },
-                  due_date: { type: "string", format: "date", nullable: true },
-                  payment_status: { type: "string", enum: ["unpaid", "deposit", "paid"] },
-                },
-              },
-            },
-          },
-        },
-        responses: { 201: { description: "Tạo đợt thanh toán thành công kèm budgetAlerts" } },
-      },
-    },
-    "/api/vendors/payments/{expenseId}": {
-      patch: {
-        tags: ["Vendors"],
-        summary: "Cập nhật tiến độ đặt cọc/thanh toán & hạn thanh toán của một đợt chi nhà cung cấp",
-        security: [{ bearerAuth: [] }],
-        parameters: [
-          { name: "expenseId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
-        ],
-        responses: { 200: { description: "Cập nhật đợt thanh toán thành công kèm budgetAlerts" } },
-
                 required: ["is_approved"],
                 properties: {
                   is_approved: { type: "boolean" },
@@ -2965,7 +2988,6 @@ const swaggerSpec = {
           },
         },
         responses: { 200: { description: "Đã xử lý báo cáo vi phạm" } },
- develop
       },
     },
   },
