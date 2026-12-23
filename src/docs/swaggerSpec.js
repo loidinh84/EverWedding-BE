@@ -48,6 +48,16 @@ const swaggerSpec = {
       name: "Subscriptions",
       description: "Bảng giá gói dịch vụ (Free / Pro / VIP), mã ưu đãi & thanh toán nâng cấp qua VietQR",
     },
+    {
+      name: "Tasks",
+      description:
+        "Checklist công việc cưới theo mốc thời gian (12m, 6m, 3m, 1m, 1w, wedding_day), khởi tạo tự động từ mẫu & thống kê tiến độ",
+    },
+    {
+      name: "Albums",
+      description:
+        "Album ảnh cưới Cloudinary, cổng khách mời tải ảnh có kiểm duyệt (is_approved) & xử lý báo cáo vi phạm (photo_reports)",
+    },
     { name: "Uploads", description: "Tải lên, liệt kê và xoá ảnh trên Cloudinary" },
     { name: "Feedbacks", description: "Gửi góp ý người dùng" },
   ],
@@ -413,6 +423,125 @@ const swaggerSpec = {
           transfer_note: { type: "string" },
           status: { type: "string", enum: ["pending", "paid"] },
           qr_url: { type: "string", format: "uri" },
+        },
+      },
+      TaskTemplate: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string", example: "Trước lễ cưới 6–12 tháng" },
+          milestone: {
+            type: "string",
+            enum: ["12m", "6m", "3m", "1m", "1w", "wedding_day"],
+          },
+          task_template_items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string", format: "uuid" },
+                title: { type: "string" },
+                offset_days: { type: "integer", example: -240 },
+                category: { type: "string", nullable: true },
+              },
+            },
+          },
+        },
+      },
+      Task: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          assignee_id: { type: "string", format: "uuid", nullable: true },
+          vendor_id: { type: "string", format: "uuid", nullable: true },
+          title: { type: "string", example: "Đặt giữ chỗ địa điểm tổ chức tiệc cưới" },
+          description: { type: "string", nullable: true },
+          due_date: { type: "string", format: "date", nullable: true },
+          priority: { type: "string", enum: ["low", "medium", "high"] },
+          status: { type: "string", enum: ["todo", "in_progress", "done"] },
+          category: { type: "string", nullable: true, example: "Địa điểm" },
+          milestone: {
+            type: "string",
+            enum: ["12m", "6m", "3m", "1m", "1w", "wedding_day", "unscheduled"],
+          },
+          isOverdue: { type: "boolean" },
+        },
+      },
+      TaskSummary: {
+        type: "object",
+        properties: {
+          weddingId: { type: "string", format: "uuid" },
+          weddingDate: { type: "string", format: "date", nullable: true },
+          totalTasks: { type: "integer" },
+          todoCount: { type: "integer" },
+          inProgressCount: { type: "integer" },
+          doneCount: { type: "integer" },
+          overdueCount: { type: "integer" },
+          dueSoonCount: { type: "integer" },
+          completionPercent: { type: "number" },
+          byMilestone: {
+            type: "object",
+            additionalProperties: {
+              type: "object",
+              properties: {
+                total: { type: "integer" },
+                done: { type: "integer" },
+              },
+            },
+          },
+          byCategory: {
+            type: "object",
+            additionalProperties: {
+              type: "object",
+              properties: {
+                total: { type: "integer" },
+                done: { type: "integer" },
+              },
+            },
+          },
+        },
+      },
+      Album: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          title: { type: "string", example: "Ảnh Pre-wedding Đà Lạt" },
+          coverUrl: { type: "string", format: "uri", nullable: true },
+          photoCount: { type: "integer" },
+          approvedCount: { type: "integer" },
+          pendingCount: { type: "integer" },
+          reportedCount: { type: "integer" },
+          photos: {
+            type: "array",
+            items: { $ref: "#/components/schemas/AlbumPhoto" },
+          },
+        },
+      },
+      AlbumPhoto: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          album_id: { type: "string", format: "uuid" },
+          url: { type: "string", format: "uri" },
+          publicId: { type: "string", nullable: true },
+          caption: { type: "string", nullable: true },
+          is_approved: { type: "boolean" },
+          uploaded_by_guest_id: { type: "string", format: "uuid", nullable: true },
+          uploadedByName: { type: "string", nullable: true },
+          openReportsCount: { type: "integer" },
+        },
+      },
+      PhotoReport: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          photo_id: { type: "string", format: "uuid" },
+          reporter_name: { type: "string", nullable: true },
+          reason: { type: "string" },
+          status: { type: "string", enum: ["open", "resolved", "dismissed"] },
+          created_at: { type: "string", format: "date-time" },
         },
       },
     },
@@ -2105,6 +2234,417 @@ const swaggerSpec = {
           200: { description: "Thanh toán & kích hoạt gói thành công" },
           404: { description: "Không tìm thấy đơn hàng hợp lệ" },
         },
+      },
+    },
+    "/api/tasks/templates": {
+      get: {
+        tags: ["Tasks"],
+        summary: "Lấy danh sách mẫu Checklist công việc theo 6 mốc thời gian cưới (12m, 6m, 3m, 1m, 1w, wedding_day)",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Danh sách mẫu checklist chuẩn Việt Nam (tự động khởi tạo nếu DB chưa có)",
+          },
+        },
+      },
+    },
+    "/api/tasks/summary": {
+      get: {
+        tags: ["Tasks"],
+        summary: "Thống kê tiến độ Checklist theo mốc thời gian, nhóm công việc, quá hạn & sắp đến hạn",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: {
+            description: "Báo cáo tổng quan tiến độ công việc",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/TaskSummary" },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/tasks/init": {
+      post: {
+        tags: ["Tasks"],
+        summary: "Tự động khởi tạo danh sách Checklist từ mẫu & tính hạn chót (due_date) theo ngày cưới",
+        description:
+          "Sinh các công việc từ task_templates / task_template_items theo công thức due_date = wedding_date + offset_days (idempotent: bỏ qua các tiêu đề đã tồn tại).",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  milestones: {
+                    type: "array",
+                    items: {
+                      type: "string",
+                      enum: ["12m", "6m", "3m", "1m", "1w", "wedding_day"],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Khởi tạo checklist thành công kèm summary mới nhất" },
+          403: { description: "Viewer hoặc người ngoài không có quyền khởi tạo" },
+        },
+      },
+    },
+    "/api/tasks": {
+      get: {
+        tags: ["Tasks"],
+        summary: "Danh sách công việc Checklist (lọc theo trạng thái, ưu tiên, nhóm, mốc thời gian, người phụ trách, NCC, từ khoá)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["todo", "in_progress", "done"] } },
+          { name: "priority", in: "query", schema: { type: "string", enum: ["low", "medium", "high"] } },
+          { name: "category", in: "query", schema: { type: "string" } },
+          { name: "assignee_id", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "vendor_id", in: "query", schema: { type: "string", format: "uuid" } },
+          {
+            name: "milestone",
+            in: "query",
+            schema: {
+              type: "string",
+              enum: ["12m", "6m", "3m", "1m", "1w", "wedding_day", "unscheduled"],
+            },
+          },
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 50, maximum: 100 } },
+        ],
+        responses: { 200: { description: "Danh sách công việc & phân trang" } },
+      },
+      post: {
+        tags: ["Tasks"],
+        summary: "Thêm công việc Checklist mới (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "title"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  assignee_id: { type: "string", format: "uuid", nullable: true },
+                  vendor_id: { type: "string", format: "uuid", nullable: true },
+                  title: { type: "string", maxLength: 255 },
+                  description: { type: "string", nullable: true },
+                  due_date: { type: "string", format: "date", nullable: true },
+                  priority: { type: "string", enum: ["low", "medium", "high"], default: "medium" },
+                  status: { type: "string", enum: ["todo", "in_progress", "done"], default: "todo" },
+                  category: { type: "string", maxLength: 50, nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Tạo công việc thành công" },
+          400: { description: "Người phụ trách hoặc nhà cung cấp không hợp lệ" },
+          403: { description: "Không có quyền chỉnh sửa" },
+        },
+      },
+    },
+    "/api/tasks/{id}": {
+      get: {
+        tags: ["Tasks"],
+        summary: "Chi tiết một công việc Checklist",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Thông tin công việc" },
+          404: { description: "Không tìm thấy công việc" },
+        },
+      },
+      patch: {
+        tags: ["Tasks"],
+        summary: "Cập nhật thông tin hoặc trạng thái (todo/in_progress/done) công việc",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật công việc thành công" } },
+      },
+      delete: {
+        tags: ["Tasks"],
+        summary: "Xoá một công việc khỏi Checklist",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá công việc" } },
+      },
+    },
+    "/api/albums/public/{slug}": {
+      get: {
+        tags: ["Albums"],
+        summary: "Xem danh sách Album cưới công khai (chỉ trả về ảnh đã kiểm duyệt is_approved = true)",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          200: { description: "Danh sách album & ảnh đã được phê duyệt" },
+          404: { description: "Không tìm thấy hồ sơ đám cưới" },
+        },
+      },
+    },
+    "/api/albums/public/{slug}/{albumId}/photos": {
+      post: {
+        tags: ["Albums"],
+        summary: "Khách mời tải ảnh kỷ niệm lên Cloudinary vào Album (mặc định is_approved = false chờ kiểm duyệt)",
+        description:
+          "Hỗ trợ tải ảnh trực tiếp lên Cloudinary (JPG/PNG/WEBP/GIF tối đa 5MB), có thể kèm invite_token để gắn tên khách mời. Tự động tạo thông báo PHOTO_PENDING_APPROVAL cho chủ sự kiện.",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+          { name: "albumId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "multipart/form-data": {
+              schema: {
+                type: "object",
+                required: ["image"],
+                properties: {
+                  image: { type: "string", format: "binary" },
+                  caption: { type: "string", maxLength: 255 },
+                  invite_token: { type: "string", maxLength: 64 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Đã tải ảnh lên hàng đợi chờ duyệt" },
+          400: { description: "Thiếu file ảnh hoặc sai định dạng" },
+          404: { description: "Không tìm thấy sự kiện hoặc album" },
+        },
+      },
+    },
+    "/api/albums/public/photos/{photoId}/report": {
+      post: {
+        tags: ["Albums"],
+        summary: "Khách mời báo cáo ảnh không phù hợp (tạo photo_reports & gửi thông báo PHOTO_REPORTED)",
+        parameters: [
+          { name: "photoId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["reason"],
+                properties: {
+                  reporter_name: { type: "string", maxLength: 255 },
+                  reason: { type: "string", minLength: 3, maxLength: 255 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Đã ghi nhận báo cáo ảnh" },
+          404: { description: "Không tìm thấy ảnh công khai" },
+        },
+      },
+    },
+    "/api/albums": {
+      get: {
+        tags: ["Albums"],
+        summary: "Danh sách Album ảnh của đám cưới (kèm thống kê tổng ảnh, ảnh chờ duyệt, báo cáo mở)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Danh sách album & tổng hợp thống kê" } },
+      },
+      post: {
+        tags: ["Albums"],
+        summary: "Tạo Album ảnh mới (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "title"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  title: { type: "string", maxLength: 255 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Tạo album thành công" } },
+      },
+    },
+    "/api/albums/{id}": {
+      get: {
+        tags: ["Albums"],
+        summary: "Chi tiết Album ảnh (lọc status: all / approved / pending)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["all", "approved", "pending"], default: "all" } },
+        ],
+        responses: { 200: { description: "Chi tiết album & danh sách ảnh" } },
+      },
+      patch: {
+        tags: ["Albums"],
+        summary: "Đổi tên Album ảnh",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật album thành công" } },
+      },
+      delete: {
+        tags: ["Albums"],
+        summary: "Xoá Album ảnh & tự động dọn ảnh tương ứng trên Cloudinary",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá album & dọn tài nguyên Cloudinary" } },
+      },
+    },
+    "/api/albums/{id}/photos": {
+      post: {
+        tags: ["Albums"],
+        summary: "Cặp đôi/Editor tải ảnh lên Cloudinary vào Album (mặc định is_approved = true) hoặc gắn URL có sẵn",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "multipart/form-data": {
+              schema: {
+                type: "object",
+                properties: {
+                  image: { type: "string", format: "binary" },
+                  url: { type: "string", format: "uri" },
+                  caption: { type: "string", maxLength: 255 },
+                  is_approved: { type: "boolean", default: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Thêm ảnh vào album thành công" },
+          400: { description: "Thiếu ảnh hoặc URL không hợp lệ" },
+        },
+      },
+    },
+    "/api/albums/moderation/queue": {
+      get: {
+        tags: ["Albums"],
+        summary: "Hàng đợi kiểm duyệt ảnh (lọc pending / reported / all)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "filter", in: "query", schema: { type: "string", enum: ["pending", "reported", "all"], default: "all" } },
+        ],
+        responses: { 200: { description: "Danh sách ảnh trong hàng đợi kiểm duyệt" } },
+      },
+    },
+    "/api/albums/photos/{photoId}/moderate": {
+      patch: {
+        tags: ["Albums"],
+        summary: "Duyệt hiển thị (is_approved: true) hoặc ẩn ảnh (is_approved: false) & ghi vết MODERATE_PHOTO",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "photoId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["is_approved"],
+                properties: {
+                  is_approved: { type: "boolean" },
+                  caption: { type: "string", maxLength: 255, nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Cập nhật trạng thái kiểm duyệt ảnh thành công" } },
+      },
+    },
+    "/api/albums/photos/{photoId}": {
+      delete: {
+        tags: ["Albums"],
+        summary: "Xoá vĩnh viễn ảnh khỏi Album & dọn tệp tương ứng trên Cloudinary",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "photoId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá ảnh thành công" } },
+      },
+    },
+    "/api/albums/reports": {
+      get: {
+        tags: ["Albums"],
+        summary: "Danh sách báo cáo ảnh vi phạm của đám cưới (lọc theo open / resolved / dismissed)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["open", "resolved", "dismissed"] } },
+        ],
+        responses: { 200: { description: "Danh sách báo cáo vi phạm" } },
+      },
+    },
+    "/api/albums/reports/{reportId}": {
+      patch: {
+        tags: ["Albums"],
+        summary: "Xử lý báo cáo ảnh vi phạm (resolved/dismissed, hỗ trợ hidePhoto hoặc deletePhoto + dọn Cloudinary)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "reportId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["status"],
+                properties: {
+                  status: { type: "string", enum: ["resolved", "dismissed"] },
+                  hidePhoto: { type: "boolean", default: false },
+                  deletePhoto: { type: "boolean", default: false },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Đã xử lý báo cáo vi phạm" } },
       },
     },
   },
