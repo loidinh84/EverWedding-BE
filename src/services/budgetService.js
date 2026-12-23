@@ -71,13 +71,15 @@ const assertWeddingAccess = async (
   return { wedding, isAdmin: false, isOwner, isViewer };
 };
 
-const computeEffectiveExpenseAmount = (expense) => {
-  const actual = toMoney(expense.actual_amount);
-  const estimated = toMoney(expense.estimated_amount);
-  return actual > 0 ? actual : estimated;
+export const computeEffectiveExpenseAmount = (expense) => {
+  const actual = toMoney(expense?.actual_amount);
+  const estimated = toMoney(expense?.estimated_amount);
+  const paid = toMoney(expense?.paid_amount);
+  const base = actual > 0 ? actual : estimated;
+  return Math.max(base, paid);
 };
 
-const derivePaymentStatus = ({
+export const derivePaymentStatus = ({
   paymentStatus,
   paidAmount,
   actualAmount,
@@ -86,13 +88,18 @@ const derivePaymentStatus = ({
   if (paymentStatus) {
     return paymentStatus === "partial" ? "deposit" : paymentStatus;
   }
-  const target = actualAmount > 0 ? actualAmount : estimatedAmount;
+  const target =
+    actualAmount > 0
+      ? actualAmount
+      : estimatedAmount > 0
+        ? estimatedAmount
+        : paidAmount;
   if (paidAmount <= 0) return "unpaid";
   if (target > 0 && paidAmount >= target) return "paid";
   return "deposit";
 };
 
-const evaluateBudgetAlert = (spentAmount, budgetLimit) => {
+export const evaluateBudgetAlert = (spentAmount, budgetLimit) => {
   const spent = toMoney(spentAmount);
   const limit = toMoney(budgetLimit);
 
@@ -117,9 +124,17 @@ const evaluateBudgetAlert = (spentAmount, budgetLimit) => {
     };
   }
 
-  const usagePercent = Math.round((spent / limit) * 10000) / 100;
-  const isExceeded = usagePercent >= EXCEEDED_PERCENT;
-  const isWarning = usagePercent >= WARNING_PERCENT;
+  // So sánh chính xác bằng phép nhân chéo để tránh làm tròn (84.999% -> 85%, 99.999% -> 100%) gây báo nhầm ngưỡng
+  const isExceeded = spent * 100 >= limit * EXCEEDED_PERCENT;
+  const isWarning = spent * 100 >= limit * WARNING_PERCENT;
+  let usagePercent = Math.round((spent / limit) * 10000) / 100;
+
+  if (!isExceeded && usagePercent >= EXCEEDED_PERCENT) {
+    usagePercent = Number((EXCEEDED_PERCENT - 0.01).toFixed(2));
+  } else if (!isWarning && usagePercent >= WARNING_PERCENT) {
+    usagePercent = Number((WARNING_PERCENT - 0.01).toFixed(2));
+  }
+
   const alertLevel = isExceeded ? "exceeded" : isWarning ? "warning" : "safe";
 
   return {
@@ -191,7 +206,7 @@ const serializeCategoryWithStats = (category) => {
   };
 };
 
-const buildBudgetSummaryAndAlerts = (wedding, rawCategories) => {
+export const buildBudgetSummaryAndAlerts = (wedding, rawCategories) => {
   const categories = rawCategories.map(serializeCategoryWithStats);
   const weddingTotalBudget = toMoney(wedding.total_budget);
   const totalPlanned = categories.reduce((sum, c) => sum + c.planned_amount, 0);
@@ -224,7 +239,9 @@ const buildBudgetSummaryAndAlerts = (wedding, rawCategories) => {
       spentAmount: totalSpent,
       overAmount: overallStatus.overAmount,
       message: overallStatus.isExceeded
-        ? `Tổng chi tiêu đám cưới đã vượt hạn mức ngân sách (${overallStatus.usagePercent}%).`
+        ? overallStatus.overAmount > 0
+          ? `Tổng chi tiêu đám cưới đã vượt hạn mức ngân sách (${overallStatus.usagePercent}%).`
+          : `Tổng chi tiêu đám cưới đã chạm trần ngân sách (${overallStatus.usagePercent}%).`
         : `Tổng chi tiêu đám cưới đã đạt ${overallStatus.usagePercent}% ngân sách (cảnh báo ≥ ${WARNING_PERCENT}%).`,
     });
   }
@@ -244,7 +261,9 @@ const buildBudgetSummaryAndAlerts = (wedding, rawCategories) => {
         overAmount: cat.overAmount,
         message:
           cat.alertLevel === "exceeded"
-            ? `Danh mục "${cat.name}" đã vượt hạn mức ngân sách (${cat.usagePercent}%).`
+            ? cat.overAmount > 0
+              ? `Danh mục "${cat.name}" đã vượt hạn mức ngân sách (${cat.usagePercent}%).`
+              : `Danh mục "${cat.name}" đã chạm trần hạn mức ngân sách (${cat.usagePercent}%).`
             : `Danh mục "${cat.name}" đã sử dụng ${cat.usagePercent}% hạn mức (cảnh báo ≥ ${WARNING_PERCENT}%).`,
       });
     }

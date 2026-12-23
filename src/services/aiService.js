@@ -7,6 +7,10 @@ import {
   sanitizeMessagesForLlm,
 } from "./aiGuardrail.js";
 import {
+  computeEffectiveExpenseAmount,
+  evaluateBudgetAlert,
+} from "./budgetService.js";
+import {
   COMPACT_GUEST_CONCIERGE_SYSTEM_PROMPT,
   COMPACT_WEDDING_PLANNER_SYSTEM_PROMPT,
   buildGuestConciergePrompt,
@@ -467,7 +471,11 @@ class AIService {
               where: { wedding_id: wedding.id },
               include: {
                 expenses: {
-                  select: { estimated_amount: true, actual_amount: true },
+                  select: {
+                    estimated_amount: true,
+                    actual_amount: true,
+                    paid_amount: true,
+                  },
                 },
               },
             })
@@ -532,27 +540,18 @@ class AIService {
       for (const cat of budgetCategories) {
         totalPlanned += Math.round(Number(cat.planned_amount || 0));
         for (const exp of cat.expenses || []) {
-          const actual = Math.round(Number(exp.actual_amount || 0));
-          const estimated = Math.round(Number(exp.estimated_amount || 0));
-          totalSpent += actual > 0 ? actual : estimated;
+          totalSpent += computeEffectiveExpenseAmount(exp);
         }
       }
       const totalBudgetNum = Math.round(Number(wedding.total_budget || 0));
       const limit = totalBudgetNum > 0 ? totalBudgetNum : totalPlanned;
-      const usagePercent =
-        limit > 0 ? Math.round((totalSpent / limit) * 10000) / 100 : 0;
-      const alertLevel =
-        usagePercent >= 100
-          ? "exceeded"
-          : usagePercent >= 85
-            ? "warning"
-            : "safe";
+      const alertStatus = evaluateBudgetAlert(totalSpent, limit);
       budgetStats = {
         categoryCount: budgetCategories.length,
         totalPlanned,
         totalSpent,
-        usagePercent,
-        alertLevel,
+        usagePercent: alertStatus.usagePercent,
+        alertLevel: alertStatus.alertLevel,
       };
     }
 
@@ -803,8 +802,9 @@ class AIService {
           });
 
           if (retry.response.ok) {
-            const retryReply =
+            const rawRetryReply =
               retry.data?.choices?.[0]?.message?.content?.trim() || "";
+            const retryReply = maskPiiForLlm(rawRetryReply).sanitizedText;
             const inputTokens = retry.data?.usage?.prompt_tokens || 0;
             const outputTokens = retry.data?.usage?.completion_tokens || 0;
             return {
@@ -832,7 +832,8 @@ class AIService {
       throw new AppError(errMsg, response.status >= 500 ? 502 : 400);
     }
 
-    const reply = data?.choices?.[0]?.message?.content?.trim() || "";
+    const rawReply = data?.choices?.[0]?.message?.content?.trim() || "";
+    const reply = maskPiiForLlm(rawReply).sanitizedText;
     const inputTokens = data?.usage?.prompt_tokens || 0;
     const outputTokens = data?.usage?.completion_tokens || 0;
     const totalTokens = data?.usage?.total_tokens || inputTokens + outputTokens;
@@ -996,11 +997,9 @@ class AIService {
       mode: effectiveMode,
     });
 
-    // Lưu tin nhắn (che PII ở chế độ guest trước khi lưu) & ghi nhận llm_usage_logs trong transaction
-    const storedUserContent =
-      effectiveMode === "guest"
-        ? maskPiiForLlm(payload.message).sanitizedText
-        : payload.message;
+    // Luôn che PII (SĐT, Email, STK, CCCD) trước khi lưu vào chat_messages ở cả 2 chế độ (owner & guest)
+    const storedUserContent = maskPiiForLlm(payload.message).sanitizedText;
+    const storedAssistantContent = maskPiiForLlm(aiResult.reply).sanitizedText;
 
     const [userMessage, assistantMessage] = await prisma.$transaction([
       prisma.chat_messages.create({
@@ -1014,7 +1013,7 @@ class AIService {
         data: {
           session_id: session.id,
           role: "assistant",
-          content: aiResult.reply,
+          content: storedAssistantContent,
         },
       }),
       prisma.llm_usage_logs.create({
@@ -1033,7 +1032,7 @@ class AIService {
       weddingId: session.wedding_id,
       mode: effectiveMode,
       memberRole: effectiveRole,
-      reply: aiResult.reply,
+      reply: storedAssistantContent,
       provider: aiResult.provider,
       model: aiResult.model,
       usage: aiResult.usage,

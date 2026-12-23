@@ -122,5 +122,16 @@ export const redactSensitiveUrl = (rawUrl = "") => {
   return url
     .replace(/(\/invitation\/)[^/?#]+/gi, "$1[REDACTED]")
     .replace(/(\/rsvp\/)[^/?#]+/gi, "$1[REDACTED]")
-    .replace(/([?&](?:token|password|email|phone)=)[^&#]*/gi, "$1[REDACTED]");
+    .replace(
+      /([?&](?:token|password|email|phone|stk|account|account_number|bank_account|cccd)=)[^&#]*/gi,
+      "$1[REDACTED]"
+    )
+    .replace(
+      /([?&][^=&#]+=[^&#]*?)(?:[a-zA-Z0-9._%+-]+(?:@|%40)[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/gi,
+      "$1[EMAIL_REDACTED]"
+    )
+    .replace(
+      /([?&][^=&#]+=[^&#]*?)(?:(?:\+|%2B)?84|0)(?:3|5|7|8|9)\d{8}(?!\d)/gi,
+      "$1[PHONE_REDACTED]"
+    );
 };

@@ -1,7 +1,33 @@
 import prisma from "../config/db.js";
-import tableRepository from "../repositories/tableRepository.js";
+import tableRepository, {
+  SEAT_ASSIGNMENT_WITH_TABLE_INCLUDE,
+  TABLE_INCLUDE,
+} from "../repositories/tableRepository.js";
 import { sanitizeGuestForViewer } from "../utils/piiSanitizer.js";
 import AppError from "../utils/AppError.js";
+
+const lockTablesInTransaction = async (tx, tableIds = []) => {
+  const uniqueSorted = Array.from(new Set(tableIds.filter(Boolean))).sort();
+  for (const id of uniqueSorted) {
+    await tx.$queryRaw`SELECT id FROM tables WHERE id = ${id}::uuid FOR UPDATE`;
+  }
+};
+
+const getOccupiedSeatsInTransaction = async (
+  tx,
+  tableId,
+  excludeAssignmentId = null
+) => {
+  const where = { table_id: tableId };
+  if (excludeAssignmentId) {
+    where.id = { not: excludeAssignmentId };
+  }
+  const agg = await tx.seat_assignments.aggregate({
+    where,
+    _sum: { seat_count: true },
+  });
+  return agg._sum.seat_count || 0;
+};
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -147,13 +173,22 @@ const tableService = {
     }
 
     if (updateData.capacity !== undefined) {
-      const occupied = await tableRepository.getOccupiedSeats(tableId);
-      if (updateData.capacity < occupied) {
-        throw new AppError(
-          `Sức chứa mới (${updateData.capacity}) không thể nhỏ hơn số ghế đang sử dụng (${occupied})!`,
-          400
-        );
-      }
+      const updated = await prisma.$transaction(async (tx) => {
+        await lockTablesInTransaction(tx, [tableId]);
+        const occupied = await getOccupiedSeatsInTransaction(tx, tableId);
+        if (updateData.capacity < occupied) {
+          throw new AppError(
+            `Sức chứa mới (${updateData.capacity}) không thể nhỏ hơn số ghế đang sử dụng (${occupied})!`,
+            400
+          );
+        }
+        return tx.tables.update({
+          where: { id: tableId },
+          data: updateData,
+          include: TABLE_INCLUDE,
+        });
+      });
+      return formatTable(updated);
     }
 
     const updated = await tableRepository.update(tableId, updateData);
@@ -233,52 +268,83 @@ const tableService = {
           ? guest.attending_count
           : 1;
 
-    const existingAssignment =
+    const precheckAssignment =
       await tableRepository.findAssignmentByGuestId(guest_id);
 
-    if (existingAssignment) {
-      if (existingAssignment.table_id === tableId) {
-        throw new AppError("Khách mời này đã được xếp vào bàn này rồi!", 409);
+    const lockTableIds = [tableId];
+    if (precheckAssignment?.table_id) {
+      lockTableIds.push(precheckAssignment.table_id);
+    }
+
+    return prisma.$transaction(async (tx) => {
+      await lockTablesInTransaction(tx, lockTableIds);
+
+      const lockedTable = await tx.tables.findUnique({
+        where: { id: tableId },
+        select: { id: true, name: true, capacity: true, wedding_id: true },
+      });
+      if (!lockedTable) {
+        throw new AppError("Không tìm thấy bàn tiệc!", 404);
       }
-      if (!move) {
+
+      const existingAssignment = await tx.seat_assignments.findUnique({
+        where: { guest_id },
+        include: {
+          tables: { select: { id: true, name: true } },
+        },
+      });
+
+      if (existingAssignment) {
+        if (existingAssignment.table_id === tableId) {
+          throw new AppError("Khách mời này đã được xếp vào bàn này rồi!", 409);
+        }
+        if (!move) {
+          throw new AppError(
+            `Khách mời này đã được xếp ở bàn "${existingAssignment.tables?.name || ""}". Vui lòng chuyển bàn hoặc gỡ chỗ trước!`,
+            409
+          );
+        }
+      }
+
+      const occupiedSeats = await getOccupiedSeatsInTransaction(tx, tableId);
+      const availableSeats = Math.max(0, lockedTable.capacity - occupiedSeats);
+
+      if (effectiveSeatCount > availableSeats) {
         throw new AppError(
-          `Khách mời này đã được xếp ở bàn "${existingAssignment.tables?.name || ""}". Vui lòng chuyển bàn hoặc gỡ chỗ trước!`,
-          409
+          `Bàn "${lockedTable.name}" không đủ chỗ trống (còn ${availableSeats} ghế, cần ${effectiveSeatCount} ghế)!`,
+          400
         );
       }
-    }
 
-    const occupiedSeats = await tableRepository.getOccupiedSeats(tableId);
-    const availableSeats = Math.max(0, table.capacity - occupiedSeats);
+      const assignment = existingAssignment
+        ? await tx.seat_assignments.update({
+            where: { id: existingAssignment.id },
+            data: {
+              table_id: tableId,
+              seat_count: effectiveSeatCount,
+            },
+            include: SEAT_ASSIGNMENT_WITH_TABLE_INCLUDE,
+          })
+        : await tx.seat_assignments.create({
+            data: {
+              table_id: tableId,
+              guest_id,
+              seat_count: effectiveSeatCount,
+            },
+            include: SEAT_ASSIGNMENT_WITH_TABLE_INCLUDE,
+          });
 
-    if (effectiveSeatCount > availableSeats) {
-      throw new AppError(
-        `Bàn "${table.name}" không đủ chỗ trống (còn ${availableSeats} ghế, cần ${effectiveSeatCount} ghế)!`,
-        400
-      );
-    }
-
-    const assignment = existingAssignment
-      ? await tableRepository.updateAssignment(existingAssignment.id, {
-          table_id: tableId,
-          seat_count: effectiveSeatCount,
-        })
-      : await tableRepository.createAssignment({
-          table_id: tableId,
-          guest_id,
-          seat_count: effectiveSeatCount,
-        });
-
-    const newOccupied = occupiedSeats + effectiveSeatCount;
-    return {
-      assignment,
-      tableStats: {
-        tableId,
-        capacity: table.capacity,
-        occupiedSeats: newOccupied,
-        availableSeats: Math.max(0, table.capacity - newOccupied),
-      },
-    };
+      const newOccupied = occupiedSeats + effectiveSeatCount;
+      return {
+        assignment,
+        tableStats: {
+          tableId,
+          capacity: lockedTable.capacity,
+          occupiedSeats: newOccupied,
+          availableSeats: Math.max(0, lockedTable.capacity - newOccupied),
+        },
+      };
+    });
   },
 
   async updateSeatAssignment(assignmentId, updateData, user) {
@@ -292,56 +358,80 @@ const tableService = {
     const weddingId = existing.tables.wedding_id;
     await assertWeddingAccess(weddingId, user, { requireWrite: true });
 
-    let targetTable = existing.tables;
-    if (updateData.table_id && updateData.table_id !== existing.table_id) {
-      const nextTable = await tableRepository.findById(updateData.table_id);
-      if (!nextTable) {
-        throw new AppError("Không tìm thấy bàn đích!", 404);
+    const targetTableId =
+      updateData.table_id && updateData.table_id !== existing.table_id
+        ? updateData.table_id
+        : existing.table_id;
+
+    return prisma.$transaction(async (tx) => {
+      await lockTablesInTransaction(tx, [existing.table_id, targetTableId]);
+
+      const currentAssignment = await tx.seat_assignments.findUnique({
+        where: { id: assignmentId },
+        include: { tables: true },
+      });
+      if (!currentAssignment) {
+        throw new AppError("Không tìm thấy thông tin xếp chỗ ngồi!", 404);
       }
-      if (nextTable.wedding_id !== weddingId) {
-        throw new AppError("Bàn đích không thuộc hồ sơ đám cưới này!", 400);
+
+      let targetTable = currentAssignment.tables;
+      if (targetTableId !== currentAssignment.table_id) {
+        const nextTable = await tx.tables.findUnique({
+          where: { id: targetTableId },
+        });
+        if (!nextTable) {
+          throw new AppError("Không tìm thấy bàn đích!", 404);
+        }
+        if (nextTable.wedding_id !== weddingId) {
+          throw new AppError("Bàn đích không thuộc hồ sơ đám cưới này!", 400);
+        }
+        targetTable = nextTable;
       }
-      targetTable = nextTable;
-    }
 
-    const nextSeatCount =
-      updateData.seat_count !== undefined
-        ? updateData.seat_count
-        : existing.seat_count;
+      const nextSeatCount =
+        updateData.seat_count !== undefined
+          ? updateData.seat_count
+          : currentAssignment.seat_count;
 
-    const occupiedExcludingSelf = await tableRepository.getOccupiedSeats(
-      targetTable.id,
-      targetTable.id === existing.table_id ? assignmentId : null
-    );
-    const availableSeats = Math.max(
-      0,
-      targetTable.capacity - occupiedExcludingSelf
-    );
-
-    if (nextSeatCount > availableSeats) {
-      throw new AppError(
-        `Bàn "${targetTable.name}" không đủ chỗ trống (còn ${availableSeats} ghế, cần ${nextSeatCount} ghế)!`,
-        400
+      const occupiedExcludingSelf = await getOccupiedSeatsInTransaction(
+        tx,
+        targetTable.id,
+        targetTable.id === currentAssignment.table_id ? assignmentId : null
       );
-    }
+      const availableSeats = Math.max(
+        0,
+        targetTable.capacity - occupiedExcludingSelf
+      );
 
-    const updated = await tableRepository.updateAssignment(assignmentId, {
-      ...(updateData.table_id ? { table_id: updateData.table_id } : {}),
-      ...(updateData.seat_count !== undefined
-        ? { seat_count: updateData.seat_count }
-        : {}),
+      if (nextSeatCount > availableSeats) {
+        throw new AppError(
+          `Bàn "${targetTable.name}" không đủ chỗ trống (còn ${availableSeats} ghế, cần ${nextSeatCount} ghế)!`,
+          400
+        );
+      }
+
+      const updated = await tx.seat_assignments.update({
+        where: { id: assignmentId },
+        data: {
+          ...(updateData.table_id ? { table_id: updateData.table_id } : {}),
+          ...(updateData.seat_count !== undefined
+            ? { seat_count: updateData.seat_count }
+            : {}),
+        },
+        include: SEAT_ASSIGNMENT_WITH_TABLE_INCLUDE,
+      });
+
+      const newOccupied = occupiedExcludingSelf + nextSeatCount;
+      return {
+        assignment: updated,
+        tableStats: {
+          tableId: targetTable.id,
+          capacity: targetTable.capacity,
+          occupiedSeats: newOccupied,
+          availableSeats: Math.max(0, targetTable.capacity - newOccupied),
+        },
+      };
     });
-
-    const newOccupied = occupiedExcludingSelf + nextSeatCount;
-    return {
-      assignment: updated,
-      tableStats: {
-        tableId: targetTable.id,
-        capacity: targetTable.capacity,
-        occupiedSeats: newOccupied,
-        availableSeats: Math.max(0, targetTable.capacity - newOccupied),
-      },
-    };
   },
 
   async removeSeatAssignment(assignmentId, user) {

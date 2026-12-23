@@ -2,7 +2,7 @@ import prisma from "../config/db.js";
 
 const ATTENDING_STATUSES = ["attending", "accepted"];
 
-const SEAT_ASSIGNMENT_INCLUDE = {
+export const SEAT_ASSIGNMENT_INCLUDE = {
   guests: {
     include: {
       guest_groups: {
@@ -16,10 +16,23 @@ const SEAT_ASSIGNMENT_INCLUDE = {
   },
 };
 
-const TABLE_INCLUDE = {
+export const TABLE_INCLUDE = {
   seat_assignments: {
     orderBy: { id: "asc" },
     include: SEAT_ASSIGNMENT_INCLUDE,
+  },
+};
+
+export const SEAT_ASSIGNMENT_WITH_TABLE_INCLUDE = {
+  ...SEAT_ASSIGNMENT_INCLUDE,
+  tables: {
+    select: {
+      id: true,
+      name: true,
+      capacity: true,
+      shape: true,
+      menu: true,
+    },
   },
 };
 

@@ -209,6 +209,8 @@ export function allocateBudgetByTemplates(
       item.name === CONTINGENCY_CATEGORY_NAME
   );
   const targetRemainderIdx = reserveIdx >= 0 ? reserveIdx : templates.length - 1;
+  const roundingStep =
+    budget >= 10_000_000 ? 100_000 : budget >= 100_000 ? 1_000 : 1;
 
   let allocatedOthers = 0;
   const result = templates.map((item, idx) => {
@@ -222,7 +224,7 @@ export function allocateBudgetByTemplates(
       };
     }
     const raw = (budget * pct) / 100;
-    const rounded = Math.round(raw / 100000) * 100000;
+    const rounded = Math.round(raw / roundingStep) * roundingStep;
     allocatedOthers += rounded;
     return {
       code: item.code,
@@ -231,6 +233,22 @@ export function allocateBudgetByTemplates(
       planned_amount: rounded,
     };
   });
+
+  if (allocatedOthers > budget) {
+    let excess = allocatedOthers - budget;
+    const adjustableIndices = result
+      .map((item, idx) => ({ idx, amount: item.planned_amount }))
+      .filter((entry) => entry.idx !== targetRemainderIdx && entry.amount > 0)
+      .sort((a, b) => b.amount - a.amount);
+
+    for (const entry of adjustableIndices) {
+      if (excess <= 0) break;
+      const reduction = Math.min(entry.amount, excess);
+      result[entry.idx].planned_amount -= reduction;
+      allocatedOthers -= reduction;
+      excess -= reduction;
+    }
+  }
 
   result[targetRemainderIdx].planned_amount = Math.max(
     0,
