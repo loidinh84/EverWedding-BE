@@ -48,6 +48,10 @@ const swaggerSpec = {
       name: "Subscriptions",
       description: "Bảng giá gói dịch vụ (Free / Pro / VIP), mã ưu đãi & thanh toán nâng cấp qua VietQR",
     },
+    {
+      name: "Vendors",
+      description: "Quản lý nhà cung cấp, danh mục dịch vụ, hợp đồng & nhắc hạn thanh toán/đặt cọc (EW-81)",
+    },
     { name: "Uploads", description: "Tải lên, liệt kê và xoá ảnh trên Cloudinary" },
     { name: "Feedbacks", description: "Gửi góp ý người dùng" },
   ],
@@ -413,6 +417,86 @@ const swaggerSpec = {
           transfer_note: { type: "string" },
           status: { type: "string", enum: ["pending", "paid"] },
           qr_url: { type: "string", format: "uri" },
+        },
+      },
+      ServiceCategory: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string", example: "Nhà hàng & Tiệc cưới" },
+          icon: { type: "string", nullable: true, example: "utensils" },
+        },
+      },
+      VendorContract: {
+        type: "object",
+        nullable: true,
+        properties: {
+          contract_code: { type: "string", nullable: true, example: "HD-WP-2026" },
+          signed_date: { type: "string", format: "date", nullable: true },
+          contract_value: { type: "number", example: 120000000 },
+          deposit_amount: { type: "number", example: 30000000 },
+          deposit_due_date: { type: "string", format: "date", nullable: true },
+          final_due_date: { type: "string", format: "date", nullable: true },
+          contract_url: { type: "string", format: "uri", nullable: true },
+          contact_person: { type: "string", nullable: true },
+          terms: { type: "string", nullable: true },
+          status: {
+            type: "string",
+            enum: ["draft", "negotiating", "signed", "completed", "cancelled"],
+          },
+        },
+      },
+      Vendor: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          service_category_id: { type: "string", format: "uuid", nullable: true },
+          name: { type: "string", example: "White Palace Hoàng Văn Thụ" },
+          phone: { type: "string", nullable: true, example: "0909888777" },
+          email: { type: "string", format: "email", nullable: true },
+          address: { type: "string", nullable: true },
+          note: { type: "string", nullable: true },
+          status: {
+            type: "string",
+            enum: ["considering", "contacted", "booked", "completed", "cancelled"],
+          },
+          service_categories: { $ref: "#/components/schemas/ServiceCategory" },
+          contract: { $ref: "#/components/schemas/VendorContract" },
+          paymentSummary: {
+            type: "object",
+            properties: {
+              contractValue: { type: "number" },
+              expensesTotal: { type: "number" },
+              totalPaid: { type: "number" },
+              totalRemaining: { type: "number" },
+              paymentStatus: { type: "string", enum: ["unpaid", "deposit", "paid"] },
+              paymentCount: { type: "integer" },
+              overdueCount: { type: "integer" },
+              upcomingCount: { type: "integer" },
+              nextDueDate: { type: "string", format: "date", nullable: true },
+            },
+          },
+        },
+      },
+      VendorPaymentReminder: {
+        type: "object",
+        properties: {
+          source: { type: "string", enum: ["expense", "contract"] },
+          reminderType: { type: "string", enum: ["deposit", "payment", "final_payment"] },
+          expenseId: { type: "string", format: "uuid", nullable: true },
+          vendorId: { type: "string", format: "uuid" },
+          vendorName: { type: "string" },
+          serviceCategory: { type: "string", nullable: true },
+          title: { type: "string" },
+          dueDate: { type: "string", format: "date" },
+          daysUntilDue: { type: "integer" },
+          urgency: { type: "string", enum: ["overdue", "due_today", "urgent", "upcoming"] },
+          paymentStatus: { type: "string", enum: ["unpaid", "deposit"] },
+          totalAmount: { type: "number" },
+          paidAmount: { type: "number" },
+          remainingAmount: { type: "number" },
+          message: { type: "string" },
         },
       },
     },
@@ -2105,6 +2189,265 @@ const swaggerSpec = {
           200: { description: "Thanh toán & kích hoạt gói thành công" },
           404: { description: "Không tìm thấy đơn hàng hợp lệ" },
         },
+      },
+    },
+    "/api/vendors/categories": {
+      get: {
+        tags: ["Vendors"],
+        summary: "Lấy danh mục dịch vụ cưới (tự khởi tạo 8 danh mục chuẩn nếu DB trống)",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: "Danh sách danh mục dịch vụ" } },
+      },
+      post: {
+        tags: ["Vendors"],
+        summary: "Tạo danh mục dịch vụ mới",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["name"],
+                properties: {
+                  name: { type: "string", maxLength: 100 },
+                  icon: { type: "string", maxLength: 50 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Tạo danh mục dịch vụ thành công" },
+          409: { description: "Trùng tên danh mục dịch vụ" },
+        },
+      },
+    },
+    "/api/vendors/summary": {
+      get: {
+        tags: ["Vendors"],
+        summary: "Thống kê tổng quan nhà cung cấp, giá trị hợp đồng, đã cọc/thanh toán & khoản đến hạn",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Báo cáo tổng quan nhà cung cấp" } },
+      },
+    },
+    "/api/vendors/reminders": {
+      get: {
+        tags: ["Vendors"],
+        summary: "Danh sách nhắc hạn thanh toán & đặt cọc nhà cung cấp (overdue, due_today, urgent, upcoming)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "days", in: "query", schema: { type: "integer", default: 14, minimum: 1, maximum: 365 } },
+          { name: "include_overdue", in: "query", schema: { type: "boolean", default: true } },
+        ],
+        responses: {
+          200: {
+            description: "Danh sách nhắc hạn thanh toán/đặt cọc",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    status: { type: "string" },
+                    data: {
+                      type: "object",
+                      properties: {
+                        totalReminders: { type: "integer" },
+                        overdueCount: { type: "integer" },
+                        dueTodayCount: { type: "integer" },
+                        urgentCount: { type: "integer" },
+                        upcomingCount: { type: "integer" },
+                        totalRemainingDue: { type: "number" },
+                        reminders: {
+                          type: "array",
+                          items: { $ref: "#/components/schemas/VendorPaymentReminder" },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/vendors/reminders/notify": {
+      post: {
+        tags: ["Vendors"],
+        summary: "Quét và tạo thông báo nhắc hạn thanh toán/đặt cọc vào bảng notifications (chống trùng)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  days: { type: "integer", default: 7, minimum: 1, maximum: 365 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Đã xử lý & tạo thông báo nhắc hạn" } },
+      },
+    },
+    "/api/vendors": {
+      get: {
+        tags: ["Vendors"],
+        summary: "Danh sách nhà cung cấp của đám cưới (lọc danh mục, trạng thái, tìm kiếm & phân trang)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "service_category_id", in: "query", schema: { type: "string", format: "uuid" } },
+          {
+            name: "status",
+            in: "query",
+            schema: { type: "string", enum: ["considering", "contacted", "booked", "completed", "cancelled"] },
+          },
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 20 } },
+        ],
+        responses: { 200: { description: "Danh sách nhà cung cấp kèm hợp đồng & tiến độ thanh toán" } },
+      },
+      post: {
+        tags: ["Vendors"],
+        summary: "Thêm nhà cung cấp mới (hỗ trợ đính kèm hợp đồng, validate SĐT & email)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "name"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  service_category_id: { type: "string", format: "uuid", nullable: true },
+                  name: { type: "string", maxLength: 255 },
+                  phone: { type: "string", nullable: true },
+                  email: { type: "string", format: "email", nullable: true },
+                  address: { type: "string", nullable: true },
+                  note: { type: "string", nullable: true },
+                  status: {
+                    type: "string",
+                    enum: ["considering", "contacted", "booked", "completed", "cancelled"],
+                    default: "considering",
+                  },
+                  contract: { $ref: "#/components/schemas/VendorContract" },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Thêm nhà cung cấp thành công" } },
+      },
+    },
+    "/api/vendors/{id}": {
+      get: {
+        tags: ["Vendors"],
+        summary: "Chi tiết nhà cung cấp, hợp đồng, lịch thanh toán & công việc liên quan",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Thông tin chi tiết nhà cung cấp" } },
+      },
+      patch: {
+        tags: ["Vendors"],
+        summary: "Cập nhật thông tin nhà cung cấp (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật thành công" } },
+      },
+      delete: {
+        tags: ["Vendors"],
+        summary: "Xoá nhà cung cấp (tự động gỡ liên kết vendor_id trên expenses & tasks)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Xoá nhà cung cấp thành công" } },
+      },
+    },
+    "/api/vendors/{id}/contract": {
+      put: {
+        tags: ["Vendors"],
+        summary: "Tạo hoặc cập nhật thông tin hợp đồng của nhà cung cấp (tự chuyển booked khi ký)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/VendorContract" },
+            },
+          },
+        },
+        responses: { 200: { description: "Lưu hợp đồng thành công" } },
+      },
+    },
+    "/api/vendors/{id}/payments": {
+      get: {
+        tags: ["Vendors"],
+        summary: "Lấy lịch các đợt đặt cọc / thanh toán gắn với nhà cung cấp",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Danh sách đợt thanh toán của nhà cung cấp" } },
+      },
+      post: {
+        tags: ["Vendors"],
+        summary: "Tạo đợt đặt cọc/thanh toán cho nhà cung cấp (đồng bộ trực tiếp bảng expenses & cảnh báo ngân sách)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["title"],
+                properties: {
+                  category_id: { type: "string", format: "uuid", nullable: true },
+                  title: { type: "string", maxLength: 255 },
+                  estimated_amount: { type: "number", minimum: 0 },
+                  actual_amount: { type: "number", minimum: 0 },
+                  paid_amount: { type: "number", minimum: 0 },
+                  due_date: { type: "string", format: "date", nullable: true },
+                  payment_status: { type: "string", enum: ["unpaid", "deposit", "paid"] },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Tạo đợt thanh toán thành công kèm budgetAlerts" } },
+      },
+    },
+    "/api/vendors/payments/{expenseId}": {
+      patch: {
+        tags: ["Vendors"],
+        summary: "Cập nhật tiến độ đặt cọc/thanh toán & hạn thanh toán của một đợt chi nhà cung cấp",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "expenseId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật đợt thanh toán thành công kèm budgetAlerts" } },
       },
     },
   },

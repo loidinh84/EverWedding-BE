@@ -14,6 +14,7 @@ import budgetRoutes from "./routes/budgetRoutes.js";
 import aiRoutes from "./routes/aiRoutes.js";
 import giftRoutes from "./routes/giftRoutes.js";
 import subscriptionRoutes from "./routes/subscriptionRoutes.js";
+import vendorRoutes from "./routes/vendorRoutes.js";
 import swaggerSpec from "./docs/swaggerSpec.js";
 import { redactSensitiveUrl } from "./utils/piiSanitizer.js";
 import { noStoreHeaders } from "./middlewares/rateLimitMiddleware.js";
@@ -58,6 +59,7 @@ app.use("/api/budgets", budgetRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/gifts", giftRoutes);
 app.use("/api/subscriptions", subscriptionRoutes);
+app.use("/api/vendors", vendorRoutes);
 
 app.get("/api/health", async (req, res) => {
   try {
