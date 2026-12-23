@@ -27,6 +27,37 @@ const swaggerSpec = {
       name: "Guests",
       description: "Quản lý khách mời, phân nhóm, validate SĐT, thống kê & thiệp mời theo token (PII tuân thủ Luật 2025)",
     },
+    {
+      name: "Tables",
+      description: "Quản lý bàn tiệc, sơ đồ tọa độ & xếp chỗ ngồi (tables, seat_assignments)",
+    },
+    {
+      name: "Budgets",
+      description: "Quản lý ngân sách cưới, danh mục, khoản chi & cảnh báo vượt hạn mức (≥ 85% / ≥ 100%)",
+    },
+    {
+      name: "AI Chatbot",
+      description:
+        "Chatbot AI 2 chế độ (Khách mời 24/7 & Trợ lý cặp đôi), lọc câu hỏi ngoài phạm vi & che PII (SĐT/Email/STK) trước khi gửi LLM (EW-75)",
+    },
+    {
+      name: "Gifts",
+      description: "Hộp quà mừng VietQR & Sổ vàng mừng cưới (gift_accounts, gifts)",
+    },
+    {
+      name: "Subscriptions",
+      description: "Bảng giá gói dịch vụ (Free / Pro / VIP), mã ưu đãi & thanh toán nâng cấp qua VietQR",
+    },
+    {
+      name: "Tasks",
+      description:
+        "Checklist công việc cưới theo mốc thời gian (12m, 6m, 3m, 1m, 1w, wedding_day), khởi tạo tự động từ mẫu & thống kê tiến độ",
+    },
+    {
+      name: "Albums",
+      description:
+        "Album ảnh cưới Cloudinary, cổng khách mời tải ảnh có kiểm duyệt (is_approved) & xử lý báo cáo vi phạm (photo_reports)",
+    },
     { name: "Uploads", description: "Tải lên, liệt kê và xoá ảnh trên Cloudinary" },
     { name: "Feedbacks", description: "Gửi góp ý người dùng" },
   ],
@@ -166,6 +197,351 @@ const swaggerSpec = {
           height: { type: "integer" },
           format: { type: "string" },
           bytes: { type: "integer" },
+        },
+      },
+      SeatAssignment: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          table_id: { type: "string", format: "uuid" },
+          guest_id: { type: "string", format: "uuid" },
+          seat_count: { type: "integer", minimum: 1, maximum: 20 },
+          guests: { $ref: "#/components/schemas/Guest" },
+        },
+      },
+      Table: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          name: { type: "string", example: "Bàn 01 (VIP)" },
+          capacity: { type: "integer", minimum: 1, maximum: 100 },
+          shape: {
+            type: "string",
+            enum: ["round", "rectangle", "square", "oval", "long"],
+            default: "round",
+          },
+          menu: {
+            type: "string",
+            nullable: true,
+            maxLength: 255,
+            example: "Thực đơn mặn VIP 1",
+          },
+          pos_x: { type: "number" },
+          pos_y: { type: "number" },
+          occupiedSeats: { type: "integer" },
+          availableSeats: { type: "integer" },
+          seat_assignments: {
+            type: "array",
+            items: { $ref: "#/components/schemas/SeatAssignment" },
+          },
+        },
+      },
+      SeatingSummary: {
+        type: "object",
+        properties: {
+          totalTables: { type: "integer" },
+          totalCapacity: { type: "integer" },
+          assignedSeats: { type: "integer" },
+          availableSeats: { type: "integer" },
+          totalGuests: { type: "integer" },
+          assignedGuests: { type: "integer" },
+          unassignedGuests: { type: "integer" },
+          fullTables: { type: "integer" },
+        },
+      },
+      BudgetAlert: {
+        type: "object",
+        properties: {
+          scope: { type: "string", enum: ["overall", "category"] },
+          targetId: { type: "string", format: "uuid" },
+          targetName: { type: "string" },
+          level: { type: "string", enum: ["warning", "exceeded"] },
+          thresholdPercent: { type: "number", enum: [85, 100] },
+          usagePercent: { type: "number", example: 87.5 },
+          budgetLimit: { type: "number" },
+          spentAmount: { type: "number" },
+          overAmount: { type: "number" },
+          message: { type: "string" },
+        },
+      },
+      BudgetCategory: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          name: { type: "string", example: "Nhà hàng, Tiệc cưới & Đồ uống" },
+          planned_amount: { type: "number" },
+          estimatedAmount: { type: "number" },
+          actualAmount: { type: "number" },
+          paidAmount: { type: "number" },
+          spentAmount: { type: "number" },
+          remainingAmount: { type: "number" },
+          overAmount: { type: "number" },
+          usagePercent: { type: "number" },
+          alertLevel: { type: "string", enum: ["safe", "warning", "exceeded"] },
+          expenseCount: { type: "integer" },
+        },
+      },
+      Expense: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          category_id: { type: "string", format: "uuid" },
+          vendor_id: { type: "string", format: "uuid", nullable: true },
+          title: { type: "string", example: "Đặt cọc sảnh tiệc White Palace" },
+          estimated_amount: { type: "number" },
+          actual_amount: { type: "number" },
+          paid_amount: { type: "number" },
+          effective_amount: { type: "number" },
+          due_date: { type: "string", format: "date", nullable: true },
+          payment_status: { type: "string", enum: ["unpaid", "deposit", "paid"] },
+        },
+      },
+      BudgetSummary: {
+        type: "object",
+        properties: {
+          weddingId: { type: "string", format: "uuid" },
+          totalBudget: { type: "number" },
+          effectiveTotalBudget: { type: "number" },
+          totalPlanned: { type: "number" },
+          unallocatedBudget: { type: "number" },
+          totalEstimated: { type: "number" },
+          totalActual: { type: "number" },
+          totalPaid: { type: "number" },
+          totalUnpaid: { type: "number" },
+          totalSpent: { type: "number" },
+          remainingBudget: { type: "number" },
+          overBudgetAmount: { type: "number" },
+          usagePercent: { type: "number" },
+          alertLevel: { type: "string", enum: ["safe", "warning", "exceeded"] },
+          alerts: {
+            type: "array",
+            items: { $ref: "#/components/schemas/BudgetAlert" },
+          },
+          categories: {
+            type: "array",
+            items: { $ref: "#/components/schemas/BudgetCategory" },
+          },
+        },
+      },
+      AiChatResponse: {
+        type: "object",
+        properties: {
+          mode: { type: "string", enum: ["owner", "guest"] },
+          memberRole: { type: "string", enum: ["admin", "owner", "editor", "viewer", "guest"] },
+          weddingId: { type: "string", format: "uuid", nullable: true },
+          reply: { type: "string" },
+          provider: { type: "string", example: "openai" },
+          model: { type: "string", example: "openai/gpt-oss-120b" },
+          usage: {
+            type: "object",
+            properties: {
+              inputTokens: { type: "integer" },
+              outputTokens: { type: "integer" },
+              totalTokens: { type: "integer" },
+            },
+          },
+          cost: { type: "number" },
+          latencyMs: { type: "integer" },
+          guardrail: {
+            type: "object",
+            properties: {
+              blocked: { type: "boolean" },
+              reason: { type: "string", nullable: true },
+            },
+          },
+          piiProtection: {
+            type: "object",
+            properties: {
+              redacted: { type: "boolean" },
+              counts: {
+                type: "object",
+                properties: {
+                  email: { type: "integer" },
+                  phone: { type: "integer" },
+                  bankAccount: { type: "integer" },
+                  idNumber: { type: "integer" },
+                },
+              },
+            },
+          },
+        },
+      },
+      AiSession: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          weddingId: { type: "string", format: "uuid" },
+          mode: { type: "string", enum: ["owner", "guest"] },
+          title: { type: "string" },
+          messageCount: { type: "integer" },
+          lastMessage: { type: "string" },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      GiftAccount: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          bank_code: { type: "string", example: "VCB" },
+          account_number: { type: "string", example: "1028472918" },
+          account_name: { type: "string", example: "NGUYEN MINH ANH" },
+          qr_image: { type: "string", format: "uri" },
+          qr_url: { type: "string", format: "uri" },
+          is_enabled: { type: "boolean" },
+        },
+      },
+      Gift: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          guest_id: { type: "string", format: "uuid", nullable: true },
+          giver_name: { type: "string", example: "Gia đình Bác Hùng" },
+          amount: { type: "number", example: 5000000 },
+          message: { type: "string" },
+          status: { type: "string", enum: ["pending", "confirmed"] },
+          created_at: { type: "string", format: "date-time" },
+        },
+      },
+      SubscriptionOrder: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          order_code: { type: "string", example: "EW-A1B2C3" },
+          plan_id: { type: "string", enum: ["pro", "vip"] },
+          cycle_id: { type: "string", enum: ["event", "lifetime"] },
+          promo_code: { type: "string", nullable: true, example: "MUACUOI25" },
+          discount_percent: { type: "integer", example: 25 },
+          original_amount: { type: "number", example: 499000 },
+          final_amount: { type: "number", example: 374000 },
+          payment_method: { type: "string", example: "vietqr" },
+          transfer_note: { type: "string" },
+          status: { type: "string", enum: ["pending", "paid"] },
+          qr_url: { type: "string", format: "uri" },
+        },
+      },
+      TaskTemplate: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string", example: "Trước lễ cưới 6–12 tháng" },
+          milestone: {
+            type: "string",
+            enum: ["12m", "6m", "3m", "1m", "1w", "wedding_day"],
+          },
+          task_template_items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string", format: "uuid" },
+                title: { type: "string" },
+                offset_days: { type: "integer", example: -240 },
+                category: { type: "string", nullable: true },
+              },
+            },
+          },
+        },
+      },
+      Task: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          assignee_id: { type: "string", format: "uuid", nullable: true },
+          vendor_id: { type: "string", format: "uuid", nullable: true },
+          title: { type: "string", example: "Đặt giữ chỗ địa điểm tổ chức tiệc cưới" },
+          description: { type: "string", nullable: true },
+          due_date: { type: "string", format: "date", nullable: true },
+          priority: { type: "string", enum: ["low", "medium", "high"] },
+          status: { type: "string", enum: ["todo", "in_progress", "done"] },
+          category: { type: "string", nullable: true, example: "Địa điểm" },
+          milestone: {
+            type: "string",
+            enum: ["12m", "6m", "3m", "1m", "1w", "wedding_day", "unscheduled"],
+          },
+          isOverdue: { type: "boolean" },
+        },
+      },
+      TaskSummary: {
+        type: "object",
+        properties: {
+          weddingId: { type: "string", format: "uuid" },
+          weddingDate: { type: "string", format: "date", nullable: true },
+          totalTasks: { type: "integer" },
+          todoCount: { type: "integer" },
+          inProgressCount: { type: "integer" },
+          doneCount: { type: "integer" },
+          overdueCount: { type: "integer" },
+          dueSoonCount: { type: "integer" },
+          completionPercent: { type: "number" },
+          byMilestone: {
+            type: "object",
+            additionalProperties: {
+              type: "object",
+              properties: {
+                total: { type: "integer" },
+                done: { type: "integer" },
+              },
+            },
+          },
+          byCategory: {
+            type: "object",
+            additionalProperties: {
+              type: "object",
+              properties: {
+                total: { type: "integer" },
+                done: { type: "integer" },
+              },
+            },
+          },
+        },
+      },
+      Album: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          wedding_id: { type: "string", format: "uuid" },
+          title: { type: "string", example: "Ảnh Pre-wedding Đà Lạt" },
+          coverUrl: { type: "string", format: "uri", nullable: true },
+          photoCount: { type: "integer" },
+          approvedCount: { type: "integer" },
+          pendingCount: { type: "integer" },
+          reportedCount: { type: "integer" },
+          photos: {
+            type: "array",
+            items: { $ref: "#/components/schemas/AlbumPhoto" },
+          },
+        },
+      },
+      AlbumPhoto: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          album_id: { type: "string", format: "uuid" },
+          url: { type: "string", format: "uri" },
+          publicId: { type: "string", nullable: true },
+          caption: { type: "string", nullable: true },
+          is_approved: { type: "boolean" },
+          uploaded_by_guest_id: { type: "string", format: "uuid", nullable: true },
+          uploadedByName: { type: "string", nullable: true },
+          openReportsCount: { type: "integer" },
+        },
+      },
+      PhotoReport: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          photo_id: { type: "string", format: "uuid" },
+          reporter_name: { type: "string", nullable: true },
+          reason: { type: "string" },
+          status: { type: "string", enum: ["open", "resolved", "dismissed"] },
+          created_at: { type: "string", format: "date-time" },
         },
       },
     },
@@ -988,6 +1364,1287 @@ const swaggerSpec = {
           201: { description: "Gửi góp ý thành công" },
           400: { description: "Thiếu loại góp ý hoặc nội dung" },
         },
+      },
+    },
+    "/api/tables/summary": {
+      get: {
+        tags: ["Tables"],
+        summary: "Thống kê tổng quan bàn tiệc, sức chứa và số khách đã/chưa xếp chỗ",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: {
+            description: "Thống kê sơ đồ bàn tiệc",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/SeatingSummary" },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/tables/unassigned-guests": {
+      get: {
+        tags: ["Tables"],
+        summary: "Danh sách khách mời chưa được xếp bàn (viewer nhận bản che giấu PII)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "group_id", in: "query", schema: { type: "string", format: "uuid" } },
+          {
+            name: "rsvp_status",
+            in: "query",
+            schema: { type: "string", enum: ["pending", "accepted", "attending", "declined"] },
+          },
+          { name: "search", in: "query", schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Danh sách khách mời chưa xếp chỗ kèm suggestedSeatCount" } },
+      },
+    },
+    "/api/tables/positions": {
+      patch: {
+        tags: ["Tables"],
+        summary: "Cập nhật hàng loạt vị trí (pos_x, pos_y) sơ đồ bàn tiệc",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "positions"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  positions: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      required: ["id", "pos_x", "pos_y"],
+                      properties: {
+                        id: { type: "string", format: "uuid" },
+                        pos_x: { type: "number" },
+                        pos_y: { type: "number" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Cập nhật tọa độ sơ đồ bàn thành công" },
+          404: { description: "Có bàn không thuộc sự kiện" },
+        },
+      },
+    },
+    "/api/tables/auto-assign": {
+      post: {
+        tags: ["Tables"],
+        summary: "Tự động xếp khách mời vào bàn tiệc theo nhóm khách (group_id)",
+        description:
+          "Gom nhóm khách mời chưa có chỗ theo group_id (ưu tiên xếp cùng bàn với thành viên cùng nhóm, không bao giờ vượt sức chứa capacity). Mặc định bỏ qua khách đã từ chối (declined).",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  group_id: { type: "string", format: "uuid", nullable: true },
+                  only_attending: { type: "boolean", default: false },
+                  include_declined: { type: "boolean", default: false },
+                  reset_existing: { type: "boolean", default: false },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Kết quả tự động xếp chỗ kèm danh sách khách chưa đủ ghế (nếu có)" },
+          400: { description: "Chưa có bàn tiệc hoặc dữ liệu không hợp lệ" },
+          403: { description: "Không có quyền chỉnh sửa" },
+        },
+      },
+    },
+    "/api/tables": {
+      get: {
+        tags: ["Tables"],
+        summary: "Lấy danh sách bàn tiệc kèm danh sách khách đã xếp (viewer nhận bản che giấu PII)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Danh sách bàn tiệc và chỗ ngồi" } },
+      },
+      post: {
+        tags: ["Tables"],
+        summary: "Tạo bàn tiệc mới (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "name", "capacity"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  name: { type: "string", maxLength: 50, example: "Bàn 01 (VIP)" },
+                  capacity: { type: "integer", minimum: 1, maximum: 100, example: 10 },
+                  shape: {
+                    type: "string",
+                    enum: ["round", "rectangle", "square", "oval", "long"],
+                    default: "round",
+                  },
+                  menu: { type: "string", maxLength: 255, nullable: true, example: "Thực đơn mặn VIP 1" },
+                  pos_x: { type: "number", default: 0 },
+                  pos_y: { type: "number", default: 0 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Tạo bàn tiệc thành công" },
+          409: { description: "Trùng tên bàn trong cùng đám cưới" },
+        },
+      },
+    },
+    "/api/tables/{id}": {
+      get: {
+        tags: ["Tables"],
+        summary: "Chi tiết một bàn tiệc và danh sách khách ngồi tại bàn",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Thông tin chi tiết bàn tiệc" },
+          404: { description: "Không tìm thấy bàn tiệc" },
+        },
+      },
+      patch: {
+        tags: ["Tables"],
+        summary: "Cập nhật tên, sức chứa, hình dạng hoặc tọa độ bàn tiệc",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Cập nhật bàn tiệc thành công" },
+          400: { description: "Sức chứa mới nhỏ hơn số ghế đang sử dụng" },
+          409: { description: "Trùng tên bàn trong cùng sự kiện" },
+        },
+      },
+      delete: {
+        tags: ["Tables"],
+        summary: "Xoá bàn tiệc (tự gỡ chỗ ngồi của khách thuộc bàn đó)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá bàn tiệc" } },
+      },
+    },
+    "/api/tables/{id}/seats": {
+      post: {
+        tags: ["Tables"],
+        summary: "Xếp khách mời vào bàn tiệc (hỗ trợ kiểm tra sức chứa & cờ move chuyển bàn)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["guest_id"],
+                properties: {
+                  guest_id: { type: "string", format: "uuid" },
+                  seat_count: { type: "integer", minimum: 1, maximum: 20 },
+                  move: { type: "boolean", default: false },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Xếp chỗ ngồi thành công" },
+          400: { description: "Không đủ chỗ trống hoặc khách không thuộc sự kiện" },
+          409: { description: "Khách đã có chỗ ngồi (khi move=false)" },
+        },
+      },
+    },
+    "/api/tables/{id}/seats/{guestId}": {
+      delete: {
+        tags: ["Tables"],
+        summary: "Gỡ một khách mời khỏi bàn tiệc theo tableId & guestId",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "guestId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Đã gỡ khách khỏi bàn" },
+          404: { description: "Khách không có trong bàn này" },
+        },
+      },
+    },
+    "/api/tables/seats/{assignmentId}": {
+      patch: {
+        tags: ["Tables"],
+        summary: "Đổi bàn đích (table_id) hoặc cập nhật số ghế (seat_count) cho bản ghi xếp chỗ",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "assignmentId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  table_id: { type: "string", format: "uuid" },
+                  seat_count: { type: "integer", minimum: 1, maximum: 20 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Cập nhật chỗ ngồi thành công" },
+          400: { description: "Bàn đích không đủ chỗ trống hoặc không thuộc cùng sự kiện" },
+        },
+      },
+      delete: {
+        tags: ["Tables"],
+        summary: "Gỡ chỗ ngồi theo assignmentId",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "assignmentId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã gỡ khách khỏi bàn" } },
+      },
+    },
+    "/api/budgets/templates": {
+      get: {
+        tags: ["Budgets"],
+        summary: "Lấy danh mục ngân sách mẫu chuẩn Việt Nam, 3 gói gợi ý & ngưỡng cảnh báo (85% / 100%)",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: "Danh sách mẫu phân bổ ngân sách" } },
+      },
+    },
+    "/api/budgets/summary": {
+      get: {
+        tags: ["Budgets"],
+        summary: "Tổng quan ngân sách cưới, tiến độ chi tiêu theo danh mục & cảnh báo vượt hạn mức",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: {
+            description: "Báo cáo tổng quan ngân sách & cảnh báo",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/BudgetSummary" },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/budgets/alerts": {
+      get: {
+        tags: ["Budgets"],
+        summary: "Danh sách cảnh báo ngân sách chạm/vượt ngưỡng (≥ 85% warning, ≥ 100% exceeded)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Danh sách cảnh báo tổng thể & theo từng danh mục" } },
+      },
+    },
+    "/api/budgets/total": {
+      patch: {
+        tags: ["Budgets"],
+        summary: "Cập nhật tổng hạn mức ngân sách cưới (weddings.total_budget)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "total_budget"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  total_budget: { type: "number", minimum: 0, example: 350000000 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Cập nhật tổng ngân sách & trả về summary mới nhất" } },
+      },
+    },
+    "/api/budgets/categories/init": {
+      post: {
+        tags: ["Budgets"],
+        summary: "Khởi tạo nhanh các danh mục ngân sách theo mẫu chuẩn (economy / standard / luxury)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  total_budget: { type: "number", minimum: 0 },
+                  tier: { type: "string", enum: ["economy", "standard", "luxury"], default: "standard" },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Khởi tạo danh mục ngân sách thành công" } },
+      },
+    },
+    "/api/budgets/categories": {
+      get: {
+        tags: ["Budgets"],
+        summary: "Danh sách danh mục ngân sách kèm mức sử dụng % và trạng thái cảnh báo",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Danh sách danh mục ngân sách" } },
+      },
+      post: {
+        tags: ["Budgets"],
+        summary: "Tạo danh mục ngân sách mới (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "name"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  name: { type: "string", maxLength: 100 },
+                  planned_amount: { type: "number", minimum: 0, default: 0 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Tạo danh mục thành công" },
+          409: { description: "Trùng tên danh mục trong cùng sự kiện" },
+        },
+      },
+    },
+    "/api/budgets/categories/{id}": {
+      patch: {
+        tags: ["Budgets"],
+        summary: "Cập nhật tên hoặc hạn mức dự kiến của danh mục ngân sách",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật thành công kèm budgetAlerts mới nhất" } },
+      },
+      delete: {
+        tags: ["Budgets"],
+        summary: "Xoá danh mục ngân sách (chặn 409 nếu còn khoản chi)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Xoá danh mục thành công" },
+          409: { description: "Danh mục đang có khoản chi" },
+        },
+      },
+    },
+    "/api/budgets/expenses": {
+      get: {
+        tags: ["Budgets"],
+        summary: "Danh sách khoản chi cưới (lọc theo danh mục, nhà cung cấp, trạng thái thanh toán, tìm kiếm & phân trang)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "category_id", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "vendor_id", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "payment_status", in: "query", schema: { type: "string", enum: ["unpaid", "deposit", "paid"] } },
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 20 } },
+        ],
+        responses: { 200: { description: "Danh sách khoản chi & phân trang" } },
+      },
+      post: {
+        tags: ["Budgets"],
+        summary: "Thêm khoản chi mới & tự động kiểm tra cảnh báo vượt hạn mức (≥ 85% / ≥ 100%)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "category_id", "title"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  category_id: { type: "string", format: "uuid" },
+                  vendor_id: { type: "string", format: "uuid", nullable: true },
+                  title: { type: "string", maxLength: 255 },
+                  estimated_amount: { type: "number", minimum: 0, default: 0 },
+                  actual_amount: { type: "number", minimum: 0, default: 0 },
+                  paid_amount: { type: "number", minimum: 0, default: 0 },
+                  due_date: { type: "string", format: "date", nullable: true },
+                  payment_status: { type: "string", enum: ["unpaid", "deposit", "paid"] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Thêm khoản chi thành công, trả kèm budgetAlerts & tạo notification nếu vượt ngưỡng" },
+        },
+      },
+    },
+    "/api/budgets/expenses/{id}": {
+      get: {
+        tags: ["Budgets"],
+        summary: "Chi tiết một khoản chi",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Thông tin khoản chi" } },
+      },
+      patch: {
+        tags: ["Budgets"],
+        summary: "Cập nhật khoản chi & đánh giá lại cảnh báo hạn mức",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật khoản chi thành công kèm budgetAlerts" } },
+      },
+      delete: {
+        tags: ["Budgets"],
+        summary: "Xoá khoản chi",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Xoá khoản chi thành công" } },
+      },
+    },
+    "/api/ai/chat": {
+      post: {
+        tags: ["AI Chatbot"],
+        summary: "Trò chuyện nhanh với Chatbot AI 2 chế độ (Khách mời 24/7 & Trợ lý cặp đôi) + Che PII",
+        description:
+          "Tự động tách chế độ guest (khi không có JWT hoặc mode=guest) vs owner (có JWT và có quyền trên sự kiện). Lọc câu hỏi ngoài phạm vi/Prompt Injection và che toàn bộ SĐT, Email, STK ngân hàng, CCCD trước khi gửi sang LLM.",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  message: { type: "string", example: "Gợi ý phân bổ ngân sách cưới 300 triệu tại TP.HCM" },
+                  messages: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        role: { type: "string", enum: ["user", "assistant"] },
+                        content: { type: "string" },
+                      },
+                    },
+                  },
+                  weddingId: { type: "string", format: "uuid", nullable: true },
+                  weddingSlug: { type: "string", nullable: true },
+                  mode: { type: "string", enum: ["owner", "guest"] },
+                  model: { type: "string" },
+                  temperature: { type: "number", minimum: 0, maximum: 2 },
+                  maxTokens: { type: "integer", minimum: 64, maximum: 4096 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: "Phản hồi từ Chatbot AI kèm trạng thái Guardrail & PII Protection",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/AiChatResponse" },
+              },
+            },
+          },
+          403: { description: "Không có quyền truy cập dữ liệu nội bộ của đám cưới khác" },
+          429: { description: "Vượt giới hạn tần suất hoặc hạn mức token ngày" },
+          503: { description: "Trợ lý AI đang tạm tắt bởi Quản trị viên (Kill-switch)" },
+        },
+      },
+    },
+    "/api/ai/session-chat": {
+      post: {
+        tags: ["AI Chatbot"],
+        summary: "Chat theo phiên có lưu lịch sử (chat_sessions, chat_messages, llm_usage_logs)",
+        description:
+          "Hỗ trợ cả khách mời (mode=guest theo weddingSlug/weddingId) và cặp đôi (mode=owner theo JWT). Tự che PII trước khi gọi LLM và ghi nhận chi phí token vào llm_usage_logs.",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["message"],
+                properties: {
+                  sessionId: { type: "string", format: "uuid", nullable: true },
+                  weddingId: { type: "string", format: "uuid", nullable: true },
+                  weddingSlug: { type: "string", nullable: true },
+                  guestId: { type: "string", format: "uuid", nullable: true },
+                  mode: { type: "string", enum: ["owner", "guest"] },
+                  message: { type: "string", example: "Tiệc cưới bắt đầu lúc mấy giờ và địa chỉ ở đâu?" },
+                  model: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Phản hồi AI đã lưu vào phiên trò chuyện và ghi log token" },
+          403: { description: "Không có quyền truy cập phiên hoặc đám cưới" },
+          404: { description: "Không tìm thấy sự kiện cưới hoặc phiên trò chuyện" },
+        },
+      },
+    },
+    "/api/ai/sessions": {
+      get: {
+        tags: ["AI Chatbot"],
+        summary: "Liệt kê các phiên trò chuyện AI của tài khoản hiện tại (cô lập theo user)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "weddingId", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "mode", in: "query", schema: { type: "string", enum: ["owner", "guest"] } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 20, maximum: 100 } },
+        ],
+        responses: { 200: { description: "Danh sách phiên trò chuyện" } },
+      },
+      post: {
+        tags: ["AI Chatbot"],
+        summary: "Khởi tạo phiên trò chuyện AI mới",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  weddingId: { type: "string", format: "uuid" },
+                  weddingSlug: { type: "string" },
+                  mode: { type: "string", enum: ["owner", "guest"], default: "owner" },
+                  title: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Đã tạo phiên trò chuyện mới" } },
+      },
+      delete: {
+        tags: ["AI Chatbot"],
+        summary: "Xóa toàn bộ phiên trò chuyện AI của tài khoản hiện tại",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "weddingId", in: "query", schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xóa các phiên trò chuyện" } },
+      },
+    },
+    "/api/ai/sessions/{sessionId}": {
+      get: {
+        tags: ["AI Chatbot"],
+        summary: "Xem chi tiết tin nhắn của một phiên trò chuyện AI",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "sessionId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Chi tiết phiên trò chuyện và danh sách tin nhắn" },
+          403: { description: "Không có quyền xem phiên của tài khoản khác" },
+          404: { description: "Không tìm thấy phiên" },
+        },
+      },
+      delete: {
+        tags: ["AI Chatbot"],
+        summary: "Xóa một phiên trò chuyện AI",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "sessionId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xóa phiên trò chuyện" } },
+      },
+    },
+    "/api/ai/prompt": {
+      get: {
+        tags: ["AI Chatbot"],
+        summary: "Xem trước System Prompt đã nhúng ngữ cảnh sự kiện & che PII",
+        parameters: [
+          { name: "weddingId", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "weddingSlug", in: "query", schema: { type: "string" } },
+          { name: "mode", in: "query", schema: { type: "string", enum: ["owner", "guest"] } },
+        ],
+        responses: { 200: { description: "System Prompt đã được làm sạch PII" } },
+      },
+    },
+    "/api/gifts/public/{slug}": {
+      get: {
+        tags: ["Gifts"],
+        summary: "Lấy Hộp quà mừng VietQR công khai & lời chúc đã xác nhận theo slug (không lộ số tiền mừng)",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          200: { description: "Danh sách tài khoản VietQR đang bật & lời chúc công khai" },
+          404: { description: "Không tìm thấy hồ sơ đám cưới" },
+        },
+      },
+      post: {
+        tags: ["Gifts"],
+        summary: "Khách mời gửi lời chúc & khai báo chuyển khoản mừng cưới (trạng thái pending chờ xác nhận)",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["giver_name"],
+                properties: {
+                  giver_name: { type: "string" },
+                  amount: { type: "number", minimum: 0, default: 0 },
+                  message: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Gửi lời chúc & ghi nhận mừng cưới thành công" },
+          403: { description: "Hộp quà mừng VietQR đang tạm đóng" },
+        },
+      },
+    },
+    "/api/gifts": {
+      get: {
+        tags: ["Gifts"],
+        summary: "Lấy Sổ vàng mừng cưới (gifts), tài khoản VietQR (accounts) và tổng hợp (summary)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["pending", "confirmed"] } },
+          { name: "search", in: "query", schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Danh sách khoản mừng, tài khoản VietQR & thống kê" } },
+      },
+      post: {
+        tags: ["Gifts"],
+        summary: "Ghi nhận khoản mừng cưới mới vào Sổ vàng (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "giver_name"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  guest_id: { type: "string", format: "uuid", nullable: true },
+                  giver_name: { type: "string" },
+                  amount: { type: "number", minimum: 0, default: 0 },
+                  message: { type: "string" },
+                  status: { type: "string", enum: ["pending", "confirmed"], default: "confirmed" },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Ghi nhận khoản mừng thành công" } },
+      },
+    },
+    "/api/gifts/{id}": {
+      patch: {
+        tags: ["Gifts"],
+        summary: "Cập nhật trạng thái (pending/confirmed), số tiền hoặc lời chúc của khoản mừng",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật khoản mừng thành công" } },
+      },
+      delete: {
+        tags: ["Gifts"],
+        summary: "Xoá một khoản mừng cưới khỏi Sổ vàng",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá khoản mừng cưới" } },
+      },
+    },
+    "/api/gifts/accounts": {
+      put: {
+        tags: ["Gifts"],
+        summary: "Tạo hoặc cập nhật tài khoản ngân hàng nhận mừng cưới VietQR",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "bank_code", "account_number", "account_name"],
+                properties: {
+                  id: { type: "string", format: "uuid", nullable: true },
+                  wedding_id: { type: "string", format: "uuid" },
+                  bank_code: { type: "string", example: "VCB" },
+                  account_number: { type: "string", example: "1028472918" },
+                  account_name: { type: "string", example: "NGUYEN MINH ANH" },
+                  is_enabled: { type: "boolean", default: true },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Đã lưu tài khoản VietQR" } },
+      },
+      post: {
+        tags: ["Gifts"],
+        summary: "Thêm tài khoản ngân hàng VietQR mới (kiểm tra hạn mức gói Free=1 / Pro=2 / VIP=không giới hạn)",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          201: { description: "Đã thêm tài khoản VietQR" },
+          403: { description: "Vượt giới hạn số tài khoản VietQR theo gói dịch vụ" },
+        },
+      },
+    },
+    "/api/gifts/accounts/{accountId}": {
+      delete: {
+        tags: ["Gifts"],
+        summary: "Xoá một tài khoản ngân hàng VietQR",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "accountId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá tài khoản VietQR" } },
+      },
+    },
+    "/api/subscriptions/plans": {
+      get: {
+        tags: ["Subscriptions"],
+        summary: "Lấy bảng giá gói dịch vụ EverWedding (Free / Pro / VIP), chu kỳ & mã ưu đãi (hỗ trợ song ngữ vi/en)",
+        parameters: [
+          { name: "lang", in: "query", schema: { type: "string", enum: ["vi", "en"], default: "vi" } },
+        ],
+        responses: { 200: { description: "Bảng giá gói dịch vụ & hạn mức tính năng" } },
+      },
+    },
+    "/api/subscriptions/me": {
+      get: {
+        tags: ["Subscriptions"],
+        summary: "Xem gói dịch vụ hiện tại (kèm limits) và lịch sử đơn nâng cấp của tài khoản",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Thông tin gói đang hoạt động & danh sách đơn hàng" } },
+      },
+    },
+    "/api/subscriptions/free": {
+      post: {
+        tags: ["Subscriptions"],
+        summary: "Kích hoạt Gói Cơ Bản (Free) — không hạ cấp nếu đang có gói Pro/VIP hoạt động",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: "Thông tin gói dịch vụ sau kích hoạt" } },
+      },
+    },
+    "/api/subscriptions/orders": {
+      post: {
+        tags: ["Subscriptions"],
+        summary: "Tạo đơn nâng cấp gói Pro/VIP kèm mã giảm giá & ảnh chuyển khoản VietQR",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["planId"],
+                properties: {
+                  planId: { type: "string", enum: ["pro", "vip"] },
+                  cycleId: { type: "string", enum: ["event", "lifetime"], default: "event" },
+                  promoCode: { type: "string", nullable: true, example: "MUACUOI25" },
+                  weddingId: { type: "string", format: "uuid", nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Tạo đơn hàng thành công kèm qr_url VietQR" },
+          400: { description: "Gói hoặc mã ưu đãi không hợp lệ" },
+        },
+      },
+    },
+    "/api/subscriptions/orders/{id}/confirm": {
+      post: {
+        tags: ["Subscriptions"],
+        summary: "Xác nhận thanh toán đơn hàng & kích hoạt gói Pro/VIP ngay lập tức (atomic transaction)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Thanh toán & kích hoạt gói thành công" },
+          404: { description: "Không tìm thấy đơn hàng hợp lệ" },
+        },
+      },
+    },
+    "/api/tasks/templates": {
+      get: {
+        tags: ["Tasks"],
+        summary: "Lấy danh sách mẫu Checklist công việc theo 6 mốc thời gian cưới (12m, 6m, 3m, 1m, 1w, wedding_day)",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Danh sách mẫu checklist chuẩn Việt Nam (tự động khởi tạo nếu DB chưa có)",
+          },
+        },
+      },
+    },
+    "/api/tasks/summary": {
+      get: {
+        tags: ["Tasks"],
+        summary: "Thống kê tiến độ Checklist theo mốc thời gian, nhóm công việc, quá hạn & sắp đến hạn",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: {
+            description: "Báo cáo tổng quan tiến độ công việc",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/TaskSummary" },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/tasks/init": {
+      post: {
+        tags: ["Tasks"],
+        summary: "Tự động khởi tạo danh sách Checklist từ mẫu & tính hạn chót (due_date) theo ngày cưới",
+        description:
+          "Sinh các công việc từ task_templates / task_template_items theo công thức due_date = wedding_date + offset_days (idempotent: bỏ qua các tiêu đề đã tồn tại).",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  milestones: {
+                    type: "array",
+                    items: {
+                      type: "string",
+                      enum: ["12m", "6m", "3m", "1m", "1w", "wedding_day"],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Khởi tạo checklist thành công kèm summary mới nhất" },
+          403: { description: "Viewer hoặc người ngoài không có quyền khởi tạo" },
+        },
+      },
+    },
+    "/api/tasks": {
+      get: {
+        tags: ["Tasks"],
+        summary: "Danh sách công việc Checklist (lọc theo trạng thái, ưu tiên, nhóm, mốc thời gian, người phụ trách, NCC, từ khoá)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["todo", "in_progress", "done"] } },
+          { name: "priority", in: "query", schema: { type: "string", enum: ["low", "medium", "high"] } },
+          { name: "category", in: "query", schema: { type: "string" } },
+          { name: "assignee_id", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "vendor_id", in: "query", schema: { type: "string", format: "uuid" } },
+          {
+            name: "milestone",
+            in: "query",
+            schema: {
+              type: "string",
+              enum: ["12m", "6m", "3m", "1m", "1w", "wedding_day", "unscheduled"],
+            },
+          },
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 50, maximum: 100 } },
+        ],
+        responses: { 200: { description: "Danh sách công việc & phân trang" } },
+      },
+      post: {
+        tags: ["Tasks"],
+        summary: "Thêm công việc Checklist mới (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "title"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  assignee_id: { type: "string", format: "uuid", nullable: true },
+                  vendor_id: { type: "string", format: "uuid", nullable: true },
+                  title: { type: "string", maxLength: 255 },
+                  description: { type: "string", nullable: true },
+                  due_date: { type: "string", format: "date", nullable: true },
+                  priority: { type: "string", enum: ["low", "medium", "high"], default: "medium" },
+                  status: { type: "string", enum: ["todo", "in_progress", "done"], default: "todo" },
+                  category: { type: "string", maxLength: 50, nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Tạo công việc thành công" },
+          400: { description: "Người phụ trách hoặc nhà cung cấp không hợp lệ" },
+          403: { description: "Không có quyền chỉnh sửa" },
+        },
+      },
+    },
+    "/api/tasks/{id}": {
+      get: {
+        tags: ["Tasks"],
+        summary: "Chi tiết một công việc Checklist",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Thông tin công việc" },
+          404: { description: "Không tìm thấy công việc" },
+        },
+      },
+      patch: {
+        tags: ["Tasks"],
+        summary: "Cập nhật thông tin hoặc trạng thái (todo/in_progress/done) công việc",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật công việc thành công" } },
+      },
+      delete: {
+        tags: ["Tasks"],
+        summary: "Xoá một công việc khỏi Checklist",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá công việc" } },
+      },
+    },
+    "/api/albums/public/{slug}": {
+      get: {
+        tags: ["Albums"],
+        summary: "Xem danh sách Album cưới công khai (chỉ trả về ảnh đã kiểm duyệt is_approved = true)",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          200: { description: "Danh sách album & ảnh đã được phê duyệt" },
+          404: { description: "Không tìm thấy hồ sơ đám cưới" },
+        },
+      },
+    },
+    "/api/albums/public/{slug}/{albumId}/photos": {
+      post: {
+        tags: ["Albums"],
+        summary: "Khách mời tải ảnh kỷ niệm lên Cloudinary vào Album (mặc định is_approved = false chờ kiểm duyệt)",
+        description:
+          "Hỗ trợ tải ảnh trực tiếp lên Cloudinary (JPG/PNG/WEBP/GIF tối đa 5MB), có thể kèm invite_token để gắn tên khách mời. Tự động tạo thông báo PHOTO_PENDING_APPROVAL cho chủ sự kiện.",
+        parameters: [
+          { name: "slug", in: "path", required: true, schema: { type: "string" } },
+          { name: "albumId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "multipart/form-data": {
+              schema: {
+                type: "object",
+                required: ["image"],
+                properties: {
+                  image: { type: "string", format: "binary" },
+                  caption: { type: "string", maxLength: 255 },
+                  invite_token: { type: "string", maxLength: 64 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Đã tải ảnh lên hàng đợi chờ duyệt" },
+          400: { description: "Thiếu file ảnh hoặc sai định dạng" },
+          404: { description: "Không tìm thấy sự kiện hoặc album" },
+        },
+      },
+    },
+    "/api/albums/public/photos/{photoId}/report": {
+      post: {
+        tags: ["Albums"],
+        summary: "Khách mời báo cáo ảnh không phù hợp (tạo photo_reports & gửi thông báo PHOTO_REPORTED)",
+        parameters: [
+          { name: "photoId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["reason"],
+                properties: {
+                  reporter_name: { type: "string", maxLength: 255 },
+                  reason: { type: "string", minLength: 3, maxLength: 255 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Đã ghi nhận báo cáo ảnh" },
+          404: { description: "Không tìm thấy ảnh công khai" },
+        },
+      },
+    },
+    "/api/albums": {
+      get: {
+        tags: ["Albums"],
+        summary: "Danh sách Album ảnh của đám cưới (kèm thống kê tổng ảnh, ảnh chờ duyệt, báo cáo mở)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Danh sách album & tổng hợp thống kê" } },
+      },
+      post: {
+        tags: ["Albums"],
+        summary: "Tạo Album ảnh mới (owner/editor/admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["wedding_id", "title"],
+                properties: {
+                  wedding_id: { type: "string", format: "uuid" },
+                  title: { type: "string", maxLength: 255 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Tạo album thành công" } },
+      },
+    },
+    "/api/albums/{id}": {
+      get: {
+        tags: ["Albums"],
+        summary: "Chi tiết Album ảnh (lọc status: all / approved / pending)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["all", "approved", "pending"], default: "all" } },
+        ],
+        responses: { 200: { description: "Chi tiết album & danh sách ảnh" } },
+      },
+      patch: {
+        tags: ["Albums"],
+        summary: "Đổi tên Album ảnh",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Cập nhật album thành công" } },
+      },
+      delete: {
+        tags: ["Albums"],
+        summary: "Xoá Album ảnh & tự động dọn ảnh tương ứng trên Cloudinary",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá album & dọn tài nguyên Cloudinary" } },
+      },
+    },
+    "/api/albums/{id}/photos": {
+      post: {
+        tags: ["Albums"],
+        summary: "Cặp đôi/Editor tải ảnh lên Cloudinary vào Album (mặc định is_approved = true) hoặc gắn URL có sẵn",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "multipart/form-data": {
+              schema: {
+                type: "object",
+                properties: {
+                  image: { type: "string", format: "binary" },
+                  url: { type: "string", format: "uri" },
+                  caption: { type: "string", maxLength: 255 },
+                  is_approved: { type: "boolean", default: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Thêm ảnh vào album thành công" },
+          400: { description: "Thiếu ảnh hoặc URL không hợp lệ" },
+        },
+      },
+    },
+    "/api/albums/moderation/queue": {
+      get: {
+        tags: ["Albums"],
+        summary: "Hàng đợi kiểm duyệt ảnh (lọc pending / reported / all)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "filter", in: "query", schema: { type: "string", enum: ["pending", "reported", "all"], default: "all" } },
+        ],
+        responses: { 200: { description: "Danh sách ảnh trong hàng đợi kiểm duyệt" } },
+      },
+    },
+    "/api/albums/photos/{photoId}/moderate": {
+      patch: {
+        tags: ["Albums"],
+        summary: "Duyệt hiển thị (is_approved: true) hoặc ẩn ảnh (is_approved: false) & ghi vết MODERATE_PHOTO",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "photoId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["is_approved"],
+                properties: {
+                  is_approved: { type: "boolean" },
+                  caption: { type: "string", maxLength: 255, nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Cập nhật trạng thái kiểm duyệt ảnh thành công" } },
+      },
+    },
+    "/api/albums/photos/{photoId}": {
+      delete: {
+        tags: ["Albums"],
+        summary: "Xoá vĩnh viễn ảnh khỏi Album & dọn tệp tương ứng trên Cloudinary",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "photoId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xoá ảnh thành công" } },
+      },
+    },
+    "/api/albums/reports": {
+      get: {
+        tags: ["Albums"],
+        summary: "Danh sách báo cáo ảnh vi phạm của đám cưới (lọc theo open / resolved / dismissed)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "wedding_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["open", "resolved", "dismissed"] } },
+        ],
+        responses: { 200: { description: "Danh sách báo cáo vi phạm" } },
+      },
+    },
+    "/api/albums/reports/{reportId}": {
+      patch: {
+        tags: ["Albums"],
+        summary: "Xử lý báo cáo ảnh vi phạm (resolved/dismissed, hỗ trợ hidePhoto hoặc deletePhoto + dọn Cloudinary)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "reportId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["status"],
+                properties: {
+                  status: { type: "string", enum: ["resolved", "dismissed"] },
+                  hidePhoto: { type: "boolean", default: false },
+                  deletePhoto: { type: "boolean", default: false },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Đã xử lý báo cáo vi phạm" } },
       },
     },
   },
