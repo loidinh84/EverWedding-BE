@@ -74,6 +74,7 @@ export const buildWeddingPlannerPrompt = (context = {}) => {
     tasksCount,
     vendorsCount,
     scheduleItems = [],
+    ragKnowledgeDocs = [],
     trainedPromptContent,
     trainedPromptVersion,
   } = context;
@@ -129,6 +130,14 @@ export const buildWeddingPlannerPrompt = (context = {}) => {
           .join("\n")}\n`
       : "";
 
+  const ragSection =
+    Array.isArray(ragKnowledgeDocs) && ragKnowledgeDocs.length > 0
+      ? `\n### KHO TRI THỨC CƯỚI HỎI THAM KHẢO (RAG):\n${ragKnowledgeDocs
+          .slice(0, 4)
+          .map((d) => `- [${safeText(d.title)}]: ${safeText(d.content)}`)
+          .join("\n")}\n`
+      : "";
+
   const trainedSection = trainedPromptContent
     ? `\n### CHỈ DẪN BỔ SUNG TỪ HỆ THỐNG${trainedPromptVersion ? ` (v${trainedPromptVersion})` : ""}:\n${safeText(trainedPromptContent)}\n`
     : "";
@@ -136,9 +145,9 @@ export const buildWeddingPlannerPrompt = (context = {}) => {
   return `
 ${WEDDING_PLANNER_SYSTEM_PROMPT}
 
-### 3. NGỮ CẢNH ĐÁM CƯỚI HIỆN TẠI CỦA CẶP ĐÔI:
+### 4. NGỮ CẢNH ĐÁM CƯỚI HIỆN TẠI CỦA CẶP ĐÔI:
 ${contextDetails || "Chưa có thông tin chi tiết sự kiện (hãy nhẹ nhàng hỏi thêm cặp đôi khi cần)."}
-${scheduleSection}${trainedSection}
+${scheduleSection}${ragSection}${trainedSection}
 Hãy cá nhân hóa câu trả lời sát với dữ liệu sự kiện trên và kết thúc bằng 1 gợi ý bước tiếp theo hữu ích.
 `.trim();
 };
@@ -160,6 +169,7 @@ export const buildGuestConciergePrompt = (context = {}) => {
     scheduleItems = [],
     travelTips = [],
     weddingFaqs = [],
+    ragKnowledgeDocs = [],
     trainedPromptContent,
   } = context;
 
@@ -195,6 +205,14 @@ export const buildGuestConciergePrompt = (context = {}) => {
           .join("\n")}\n`
       : "";
 
+  const ragSection =
+    Array.isArray(ragKnowledgeDocs) && ragKnowledgeDocs.length > 0
+      ? `\nTri thức hướng dẫn bổ sung cho khách mời:\n${ragKnowledgeDocs
+          .slice(0, 3)
+          .map((d) => `- [${safeText(d.title)}]: ${safeText(d.content)}`)
+          .join("\n")}\n`
+      : "";
+
   const trainedSection = trainedPromptContent
     ? `\nHướng dẫn lễ tân bổ sung:\n${safeText(trainedPromptContent)}\n`
     : "";
@@ -208,7 +226,7 @@ Thông tin lễ cưới công khai:
 - Địa điểm: ${safeText(venueName) || "Đang cập nhật"}${venueAddress ? ` (${safeText(venueAddress)})` : ""}
 ${dressCode ? `- Trang phục (Dress code): ${safeText(dressCode)}` : ""}
 ${slug ? `- Trang cưới công khai: /w/${safeText(slug)}` : ""}
-${scheduleSection}${travelSection}${faqSection}${trainedSection}
+${scheduleSection}${travelSection}${faqSection}${ragSection}${trainedSection}
 Quy tắc bắt buộc ở chế độ Khách mời:
 1. Trả lời ấm áp, ngắn gọn, chính xác dựa trên thông tin công khai ở trên (thời gian, địa điểm, lịch trình, trang phục, đường đi, lưu trú, FAQ) và hướng dẫn khách xác nhận tham dự (RSVP) / gửi lời chúc trên trang cưới.
 2. BẢO MẬT DỮ LIỆU NỘI BỘ TUYỆT ĐỐI: KHÔNG tiết lộ và KHÔNG suy đoán ngân sách cưới, khoản chi tiêu, tiền mừng, hợp đồng nhà cung cấp, số tài khoản hay SĐT/email của khách mời khác. Nếu được hỏi, từ chối lịch sự trong 1-2 câu.
