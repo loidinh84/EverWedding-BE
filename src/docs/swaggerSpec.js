@@ -2164,6 +2164,146 @@ const swaggerSpec = {
         },
       },
     },
+    "/api/ai/training/prompts": {
+      get: {
+        tags: ["AI Chatbot"],
+        summary: "[Admin] Liệt kê lịch sử phiên bản System Prompt (chatbot_prompts — EW-91)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "mode", in: "query", schema: { type: "string", enum: ["owner", "guest"] } },
+        ],
+        responses: { 200: { description: "Danh sách các phiên bản System Prompt" }, 403: { description: "Chỉ dành cho Admin" } },
+      },
+      post: {
+        tags: ["AI Chatbot"],
+        summary: "[Admin] Tạo phiên bản System Prompt mới (tự tăng version & kích hoạt)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["mode", "content"],
+                properties: {
+                  mode: { type: "string", enum: ["owner", "guest"] },
+                  content: { type: "string" },
+                  activate: { type: "boolean", default: true },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Đã lưu phiên bản System Prompt mới" }, 403: { description: "Chỉ dành cho Admin" } },
+      },
+    },
+    "/api/ai/training/prompts/{id}/activate": {
+      patch: {
+        tags: ["AI Chatbot"],
+        summary: "[Admin] Kích hoạt một phiên bản System Prompt cụ thể",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã kích hoạt phiên bản prompt" }, 404: { description: "Không tìm thấy prompt" } },
+      },
+    },
+    "/api/ai/training/knowledge": {
+      get: {
+        tags: ["AI Chatbot"],
+        summary: "[Admin] Liệt kê Kho tri thức cưới hỏi RAG (ai_knowledge_docs — EW-91)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "category", in: "query", schema: { type: "string" } },
+          { name: "mode", in: "query", schema: { type: "string", enum: ["all", "owner", "guest"] } },
+          { name: "search", in: "query", schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Danh sách tài liệu tri thức RAG" } },
+      },
+      post: {
+        tags: ["AI Chatbot"],
+        summary: "[Admin] Bổ sung tài liệu mới vào Kho tri thức cưới hỏi",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["title", "content"],
+                properties: {
+                  title: { type: "string" },
+                  category: { type: "string", default: "faq" },
+                  mode: { type: "string", enum: ["all", "owner", "guest"], default: "all" },
+                  keywords: { type: "string" },
+                  content: { type: "string" },
+                  is_active: { type: "boolean", default: true },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Đã tạo tài liệu tri thức mới" } },
+      },
+    },
+    "/api/ai/training/knowledge/{id}": {
+      patch: {
+        tags: ["AI Chatbot"],
+        summary: "[Admin] Cập nhật nội dung hoặc bật/tắt tài liệu tri thức RAG",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã cập nhật tài liệu tri thức" } },
+      },
+      delete: {
+        tags: ["AI Chatbot"],
+        summary: "[Admin] Xóa tài liệu khỏi Kho tri thức cưới hỏi",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xóa tài liệu tri thức" } },
+      },
+    },
+    "/api/ai/training/search": {
+      post: {
+        tags: ["AI Chatbot"],
+        summary: "[Admin] Kiểm thử truy xuất RAG theo câu hỏi mẫu",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["query"],
+                properties: {
+                  query: { type: "string" },
+                  mode: { type: "string", enum: ["owner", "guest"], default: "owner" },
+                  limit: { type: "integer", default: 5 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Các đoạn tri thức khớp và điểm liên quan" } },
+      },
+    },
+    "/api/ai/training/export-jsonl": {
+      get: {
+        tags: ["AI Chatbot"],
+        summary: "[Admin] Xuất tập dữ liệu hội thoại & tri thức cưới hỏi dạng JSONL đã che PII (EW-91)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "mode", in: "query", schema: { type: "string", enum: ["all", "owner", "guest"], default: "all" } },
+          { name: "includeKnowledge", in: "query", schema: { type: "boolean", default: true } },
+          { name: "includeConversations", in: "query", schema: { type: "boolean", default: true } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 100 } },
+        ],
+        responses: { 200: { description: "Dữ liệu JSONL chuẩn fine-tuning cùng số lượng mẫu" } },
+      },
+    },
     "/api/gifts/public/{slug}": {
       get: {
         tags: ["Gifts"],

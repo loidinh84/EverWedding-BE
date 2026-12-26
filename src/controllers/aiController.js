@@ -1,13 +1,21 @@
 import aiService from "../services/aiService.js";
 import aiToolService from "../services/aiToolService.js";
+import aiTrainingService from "../services/aiTrainingService.js";
 import {
   chatRequestSchema,
+  createKnowledgeSchema,
+  createPromptSchema,
   createSessionSchema,
   executeAiToolSchema,
+  exportJsonlQuerySchema,
+  knowledgeQuerySchema,
+  promptListQuerySchema,
   promptQuerySchema,
+  searchKnowledgeSchema,
   sessionChatRequestSchema,
   sessionQuerySchema,
   toolLogsQuerySchema,
+  updateKnowledgeSchema,
 } from "../dtos/aiDto.js";
 
 const aiController = {
@@ -147,6 +155,147 @@ const aiController = {
     try {
       const validated = toolLogsQuerySchema.parse(req.query || {});
       const data = await aiToolService.getAiToolLogs(validated, req.user);
+      res.status(200).json({
+        status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  // --- QUẢN TRỊ PROMPT & KHO TRI THỨC AI (ADMIN ONLY — EW-91) ---
+  async listPrompts(req, res, next) {
+    try {
+      const validated = promptListQuerySchema.parse(req.query || {});
+      const data = await aiTrainingService.listPromptVersions(validated.mode);
+      res.status(200).json({
+        status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async createPrompt(req, res, next) {
+    try {
+      const validated = createPromptSchema.parse(req.body || {});
+      const data = await aiTrainingService.createPromptVersion({
+        ...validated,
+        userId: req.user?.id,
+      });
+      res.status(201).json({
+        status: "success",
+        message: `Đã lưu phiên bản System Prompt v${data.version} (${data.mode}).`,
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async activatePrompt(req, res, next) {
+    try {
+      const data = await aiTrainingService.activatePromptVersion(
+        req.params.id,
+        req.user?.id
+      );
+      res.status(200).json({
+        status: "success",
+        message: `Đã kích hoạt System Prompt v${data.version} (${data.mode}).`,
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async listKnowledge(req, res, next) {
+    try {
+      const validated = knowledgeQuerySchema.parse(req.query || {});
+      const data = await aiTrainingService.listKnowledgeDocs(validated);
+      res.status(200).json({
+        status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async createKnowledge(req, res, next) {
+    try {
+      const validated = createKnowledgeSchema.parse(req.body || {});
+      const data = await aiTrainingService.createKnowledgeDoc({
+        ...validated,
+        userId: req.user?.id,
+      });
+      res.status(201).json({
+        status: "success",
+        message: "Đã bổ sung tài liệu mới vào kho tri thức cưới hỏi.",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async updateKnowledge(req, res, next) {
+    try {
+      const validated = updateKnowledgeSchema.parse(req.body || {});
+      const data = await aiTrainingService.updateKnowledgeDoc(
+        req.params.id,
+        validated,
+        req.user?.id
+      );
+      res.status(200).json({
+        status: "success",
+        message: "Đã cập nhật tài liệu tri thức cưới hỏi.",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async deleteKnowledge(req, res, next) {
+    try {
+      const result = await aiTrainingService.deleteKnowledgeDoc(
+        req.params.id,
+        req.user?.id
+      );
+      res.status(200).json({
+        status: "success",
+        message: result.message,
+        data: { id: result.id },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async searchKnowledge(req, res, next) {
+    try {
+      const validated = searchKnowledgeSchema.parse(req.body || {});
+      const data = await aiTrainingService.retrieveRelevantKnowledge(
+        validated.query,
+        validated.mode,
+        validated.limit
+      );
+      res.status(200).json({
+        status: "success",
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async exportDataset(req, res, next) {
+    try {
+      const validated = exportJsonlQuerySchema.parse(req.query || {});
+      const data = await aiTrainingService.exportTrainingDatasetJsonl(validated);
       res.status(200).json({
         status: "success",
         data,

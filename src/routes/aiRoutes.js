@@ -4,6 +4,7 @@ import aiService from "../services/aiService.js";
 import AppError from "../utils/AppError.js";
 import {
   authenticate,
+  authorize,
   optionalAuthenticate,
 } from "../middlewares/authMiddleware.js";
 import {
@@ -76,6 +77,63 @@ router.post(
   aiController.executeTool
 );
 router.get("/tools/logs", authenticate, aiController.getToolLogs);
+
+// Quản trị System Prompt, Kho tri thức cưới hỏi (RAG) & Xuất JSONL (Admin Only — EW-91)
+router.get(
+  "/training/prompts",
+  authenticate,
+  authorize("admin"),
+  aiController.listPrompts
+);
+router.post(
+  "/training/prompts",
+  authenticate,
+  authorize("admin"),
+  aiController.createPrompt
+);
+router.patch(
+  "/training/prompts/:id/activate",
+  authenticate,
+  authorize("admin"),
+  aiController.activatePrompt
+);
+
+router.get(
+  "/training/knowledge",
+  authenticate,
+  authorize("admin"),
+  aiController.listKnowledge
+);
+router.post(
+  "/training/knowledge",
+  authenticate,
+  authorize("admin"),
+  aiController.createKnowledge
+);
+router.patch(
+  "/training/knowledge/:id",
+  authenticate,
+  authorize("admin"),
+  aiController.updateKnowledge
+);
+router.delete(
+  "/training/knowledge/:id",
+  authenticate,
+  authorize("admin"),
+  aiController.deleteKnowledge
+);
+router.post(
+  "/training/search",
+  authenticate,
+  authorize("admin"),
+  aiController.searchKnowledge
+);
+router.get(
+  "/training/export-jsonl",
+  authenticate,
+  authorize("admin"),
+  aiController.exportDataset
+);
 
 export default router;
 

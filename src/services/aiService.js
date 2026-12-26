@@ -22,6 +22,10 @@ import {
   getToolsForMode,
   logPendingToolProposals,
 } from "./aiToolService.js";
+import {
+  getActiveTrainedPrompt as fetchCachedTrainedPrompt,
+  retrieveRelevantKnowledge,
+} from "./aiTrainingService.js";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -380,32 +384,24 @@ class AIService {
   }
 
   /**
-   * Đọc System Prompt đang active từ bảng `chatbot_prompts` theo chế độ (`owner` | `guest`).
+   * Đọc System Prompt đang active từ bảng `chatbot_prompts` theo chế độ (`owner` | `guest`) (dùng cache 30s).
    */
   async getActiveTrainedPrompt(mode = "owner") {
-    try {
-      return await prisma.chatbot_prompts.findFirst({
-        where: { mode: mode === "guest" ? "guest" : "owner", is_active: true },
-        orderBy: { version: "desc" },
-        select: { id: true, mode: true, version: true, content: true },
-      });
-    } catch {
-      return null;
-    }
+    return fetchCachedTrainedPrompt(mode);
   }
 
   /**
-   * Tạo System Prompt hoàn chỉnh có nhúng ngữ cảnh sự kiện cưới phù hợp với chế độ:
-   * - `guest`: CHỈ đọc dữ liệu công khai (ngày cưới, địa điểm, lịch trình, dress code, lưu trú, FAQ).
-   * - `owner`: đọc thêm thống kê tổng quan khách mời, ngân sách, sơ đồ bàn tiệc, checklist, nhà cung cấp.
+   * Tạo System Prompt hoàn chỉnh có nhúng ngữ cảnh sự kiện cưới & Kho tri thức RAG phù hợp với chế độ:
+   * - `guest`: CHỈ đọc dữ liệu công khai (ngày cưới, địa điểm, lịch trình, dress code, lưu trú, FAQ, RAG guest/all).
+   * - `owner`: đọc thêm thống kê tổng quan khách mời, ngân sách, sơ đồ bàn tiệc, checklist, nhà cung cấp & RAG owner/all.
    * Mọi chuỗi đều đi qua bộ lọc che PII trước khi ghép vào prompt.
    */
-  async composeSystemPrompt({ wedding, weddingSlug, mode = "owner" }) {
+  async composeSystemPrompt({ wedding, weddingSlug, mode = "owner", query = "" }) {
     const safeMode = mode === "guest" ? "guest" : "owner";
     const formattedWeddingDate = formatDateVi(wedding?.wedding_date);
 
     if (safeMode === "guest") {
-      const [trainedPrompt, featureConfig, faqs] = await Promise.all([
+      const [trainedPrompt, featureConfig, faqs, ragDocs] = await Promise.all([
         this.getActiveTrainedPrompt("guest"),
         wedding?.id
           ? prisma.wedding_feature_configs
@@ -423,6 +419,9 @@ class AIService {
                 select: { question: true, answer: true },
               })
               .catch(() => [])
+          : Promise.resolve([]),
+        query
+          ? retrieveRelevantKnowledge(query, "guest", 3).catch(() => [])
           : Promise.resolve([]),
       ]);
 
@@ -442,6 +441,7 @@ class AIService {
         scheduleItems: extractScheduleItems(websiteCfg),
         travelTips: extractTravelTips(travelCfg),
         weddingFaqs: faqs,
+        ragKnowledgeDocs: ragDocs,
         trainedPromptContent: trainedPrompt?.content || "",
       });
 
@@ -449,6 +449,8 @@ class AIService {
         systemPrompt,
         promptVersion: trainedPrompt?.version || 0,
         faqCount: faqs.length,
+        ragUsedCount: ragDocs.length,
+        ragTitles: ragDocs.map((d) => d.title),
       };
     }
 
@@ -461,6 +463,7 @@ class AIService {
       tasksCount,
       vendorsCount,
       featureConfig,
+      ragDocs,
     ] = await Promise.all([
       this.getActiveTrainedPrompt("owner"),
       wedding?.id
@@ -512,6 +515,9 @@ class AIService {
             })
             .catch(() => null)
         : Promise.resolve(null),
+      query
+        ? retrieveRelevantKnowledge(query, "owner", 3).catch(() => [])
+        : Promise.resolve([]),
     ]);
 
     let guestStats = null;
@@ -594,6 +600,7 @@ class AIService {
       tasksCount,
       vendorsCount,
       scheduleItems: extractScheduleItems(featureConfig?.website_config || {}),
+      ragKnowledgeDocs: ragDocs,
       trainedPromptContent: trainedPrompt?.content || "",
       trainedPromptVersion: trainedPrompt?.version || null,
     });
@@ -602,6 +609,8 @@ class AIService {
       systemPrompt,
       promptVersion: trainedPrompt?.version || 0,
       faqCount: 0,
+      ragUsedCount: ragDocs.length,
+      ragTitles: ragDocs.map((d) => d.title),
     };
   }
 
@@ -968,15 +977,16 @@ class AIService {
       allowSlugInOwnerMode: Boolean(user && payload.mode === "owner"),
     });
 
-    const { systemPrompt, promptVersion, faqCount } =
+    const rawLatestUserMsg =
+      [...messages].reverse().find((m) => m.role === "user")?.content || "";
+
+    const { systemPrompt, promptVersion, faqCount, ragUsedCount, ragTitles } =
       await this.composeSystemPrompt({
         wedding: authCtx.wedding,
         weddingSlug: authCtx.wedding?.slug || payload.weddingSlug,
         mode: authCtx.mode,
+        query: rawLatestUserMsg,
       });
-
-    const rawLatestUserMsg =
-      [...messages].reverse().find((m) => m.role === "user")?.content || "";
 
     const result = await this.generateChatResponse({
       messages,
@@ -996,6 +1006,8 @@ class AIService {
       weddingId: authCtx.wedding?.id || null,
       promptVersion,
       faqCount,
+      ragUsedCount: ragUsedCount || 0,
+      ragTitles: ragTitles || [],
     };
   }
 
@@ -1084,11 +1096,12 @@ class AIService {
       .map((m) => ({ role: m.role, content: m.content }));
     historyMessages.push({ role: "user", content: payload.message });
 
-    const { systemPrompt, promptVersion, faqCount } =
+    const { systemPrompt, promptVersion, faqCount, ragUsedCount, ragTitles } =
       await this.composeSystemPrompt({
         wedding,
         weddingSlug: wedding.slug,
         mode: effectiveMode,
+        query: payload.message,
       });
 
     const aiResult = await this.generateChatResponse({
@@ -1153,6 +1166,8 @@ class AIService {
       pendingActions: loggedPendingActions,
       promptVersion,
       faqCount,
+      ragUsedCount: ragUsedCount || 0,
+      ragTitles: ragTitles || [],
       userMessage,
       assistantMessage,
     };
