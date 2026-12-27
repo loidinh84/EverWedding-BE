@@ -1,6 +1,7 @@
 import prisma from "../config/db.js";
 import weddingRepository from "../repositories/weddingRepository.js";
 import AppError from "../utils/AppError.js";
+import { recordAuditLog } from "../utils/auditLogger.js";
 
 const buildSlug = (text = "") =>
   text
@@ -152,7 +153,20 @@ const weddingService = {
   async deleteWedding(id, user) {
     const existing = await weddingRepository.findByIdOrThrow(id);
     assertOwnership(existing, user);
-    return weddingRepository.deleteById(id);
+    const deleted = await weddingRepository.deleteById(id);
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "DELETE_WEDDING",
+      entityType: "wedding",
+      entityId: id,
+      oldValue: {
+        title: existing.title,
+        slug: existing.slug,
+        status: existing.status,
+      },
+      newValue: { deleted: true },
+    });
+    return deleted;
   },
 
   async getMembers(weddingId, user) {
@@ -240,6 +254,18 @@ const weddingService = {
       },
     });
 
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "ADD_WEDDING_MEMBER",
+      entityType: "wedding_member",
+      entityId: weddingId,
+      newValue: {
+        userId: created.user_id,
+        email: targetUser.email,
+        role: created.member_role,
+      },
+    });
+
     return {
       userId: created.user_id,
       email: targetUser.email,
@@ -272,6 +298,18 @@ const weddingService = {
           user_id: memberUserId,
         },
       },
+    });
+
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "REMOVE_WEDDING_MEMBER",
+      entityType: "wedding_member",
+      entityId: weddingId,
+      oldValue: {
+        userId: memberUserId,
+        role: existingMember.member_role,
+      },
+      newValue: { removed: true },
     });
   },
 };
