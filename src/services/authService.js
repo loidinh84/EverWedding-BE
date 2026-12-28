@@ -6,6 +6,7 @@ import {
   generateResetToken,
   verifyResetToken,
 } from "../utils/jwt.js";
+import { recordAuditLog } from "../utils/auditLogger.js";
 
 const authService = {
   async register({ email, password, full_name }) {
@@ -77,6 +78,13 @@ const authService = {
     const newPasswordHash = await bcrypt.hash(newPassword, salt);
 
     await userRepository.updatePassword(userId, newPasswordHash);
+    await recordAuditLog({
+      actorId: userId,
+      action: "CHANGE_PASSWORD",
+      entityType: "user",
+      entityId: userId,
+      newValue: { changedAt: new Date().toISOString() },
+    });
 
     return { message: "Đổi mật khẩu thành công!" };
   },
@@ -107,6 +115,13 @@ const authService = {
     const newPasswordHash = await bcrypt.hash(newPassword, salt);
 
     await userRepository.updatePassword(decoded.id, newPasswordHash);
+    await recordAuditLog({
+      actorId: decoded.id,
+      action: "RESET_PASSWORD",
+      entityType: "user",
+      entityId: decoded.id,
+      newValue: { resetAt: new Date().toISOString() },
+    });
 
     return { message: "Đã cập nhật mật khẩu thành công!" };
   },

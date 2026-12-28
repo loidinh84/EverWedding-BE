@@ -17,6 +17,7 @@ import subscriptionRoutes from "./routes/subscriptionRoutes.js";
 import vendorRoutes from "./routes/vendorRoutes.js";
 import taskRoutes from "./routes/taskRoutes.js";
 import albumRoutes from "./routes/albumRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
 import swaggerSpec from "./docs/swaggerSpec.js";
 import { redactSensitiveUrl } from "./utils/piiSanitizer.js";
 import { noStoreHeaders } from "./middlewares/rateLimitMiddleware.js";
@@ -47,7 +48,7 @@ app.use(
   "/api/docs",
   swaggerUi.serve,
   swaggerUi.setup(swaggerSpec, {
-    customSiteTitle: "EverWedding API Docs v0.2",
+    customSiteTitle: "EverWedding API Docs v1.0-rc",
   })
 );
 
@@ -64,6 +65,7 @@ app.use("/api/subscriptions", subscriptionRoutes);
 app.use("/api/vendors", vendorRoutes);
 app.use("/api/tasks", taskRoutes);
 app.use("/api/albums", albumRoutes);
+app.use("/api/admin", adminRoutes);
 
 app.get("/api/health", async (req, res) => {
   try {

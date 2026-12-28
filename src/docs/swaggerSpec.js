@@ -2,9 +2,9 @@ const swaggerSpec = {
   openapi: "3.0.3",
   info: {
     title: "EverWedding Backend API",
-    version: "0.2.0",
+    version: "1.0.0-rc",
     description:
-      "Tài liệu OpenAPI 3.0 cho hệ thống quản lý lễ cưới EverWedding (Release v0.2). Toàn bộ API khách mời & cổng công khai tuân thủ rà soát bảo mật dữ liệu cá nhân (PII — Luật Bảo vệ dữ liệu cá nhân 2025): che giấu SĐT/email/địa chỉ và loại bỏ invite_token trên API công khai & vai trò viewer, chống lưu đệm (Cache-Control: no-store), ẩn thông tin nhạy cảm trong log, giới hạn tần suất (Rate Limiting) và xoá dây chuyền PII khi xoá khách mời.",
+      "Tài liệu OpenAPI 3.0 toàn phần cho hệ thống quản lý lễ cưới EverWedding (Release v1.0-rc). Bao phủ đầy đủ các phân hệ: Xác thực JWT & RBAC, Hồ sơ đám cưới & Cổng công khai, Quản lý khách mời & bảo mật PII (Luật BVDLCN 2025), Sơ đồ bàn tiệc, Ngân sách & cảnh báo 85%/100%, Nhà cung cấp & hợp đồng, Checklist theo mốc, Album ảnh Cloudinary có kiểm duyệt, Hộp quà VietQR & gói dịch vụ, Trợ lý AI (Chatbot 2 chế độ, Tool Calling nháp/xác nhận, RAG & JSONL), Nhật ký Audit Logs tập trung và Cổng Admin giám sát (Kill-Switch AI, duyệt đơn, cấu hình hệ thống & Master Data).",
   },
   servers: [
     {
@@ -62,6 +62,11 @@ const swaggerSpec = {
       name: "Vendors",
       description: "Quản lý nhà cung cấp, danh mục dịch vụ, hợp đồng & nhắc hạn thanh toán/đặt cọc (EW-81)",
     },
+    {
+      name: "Admin",
+      description:
+        "Cổng quản trị giám sát toàn hệ thống (Admin Only): KPI tổng quan, quản lý tài khoản/đám cưới/đơn VietQR, AI Ops & Kill-Switch, kiểm duyệt báo cáo ảnh, tra cứu & xuất CSV Audit Logs, hộp thư góp ý, Master Data & cấu hình hệ thống (EW-83)",
+    },
     { name: "Uploads", description: "Tải lên, liệt kê và xoá ảnh trên Cloudinary" },
     { name: "Feedbacks", description: "Gửi góp ý người dùng" },
   ],
@@ -87,7 +92,7 @@ const swaggerSpec = {
           id: { type: "string", format: "uuid" },
           email: { type: "string", format: "email" },
           full_name: { type: "string" },
-          role: { type: "string", enum: ["couple", "admin"] },
+          role: { type: "string", enum: ["couple", "guest", "admin"] },
           is_active: { type: "boolean" },
           created_at: { type: "string", format: "date-time" },
         },
@@ -628,6 +633,95 @@ const swaggerSpec = {
           created_at: { type: "string", format: "date-time" },
         },
       },
+      AuditLog: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          action: { type: "string", example: "ADMIN_UPDATE_AI_SETTINGS" },
+          entity_type: { type: "string", example: "system_settings" },
+          entity_id: { type: "string", format: "uuid", nullable: true },
+          old_value: { type: "object", nullable: true, additionalProperties: true },
+          new_value: { type: "object", nullable: true, additionalProperties: true },
+          created_at: { type: "string", format: "date-time" },
+          actor: {
+            type: "object",
+            nullable: true,
+            properties: {
+              id: { type: "string", format: "uuid" },
+              full_name: { type: "string" },
+              email: { type: "string", format: "email" },
+              role: { type: "string" },
+            },
+          },
+        },
+      },
+      AdminOverview: {
+        type: "object",
+        properties: {
+          kpis: { type: "object", additionalProperties: true },
+          systemStatus: {
+            type: "object",
+            properties: {
+              apiHealthy: { type: "boolean" },
+              aiChatbotEnabled: { type: "boolean" },
+              reason: { type: "string" },
+              aiMonthlyBudgetVnd: { type: "number" },
+              aiDailyTokenLimit: { type: "integer" },
+            },
+          },
+          trend7d: { type: "array", items: { type: "object" } },
+          latestOrders: { type: "array", items: { type: "object" } },
+          latestWeddings: { type: "array", items: { type: "object" } },
+        },
+      },
+      AdminAiOps: {
+        type: "object",
+        properties: {
+          killSwitch: {
+            type: "object",
+            properties: {
+              enabled: { type: "boolean" },
+              reason: { type: "string" },
+              updatedAt: { type: "string", format: "date-time", nullable: true },
+            },
+          },
+          budget: {
+            type: "object",
+            properties: {
+              monthlyBudgetVnd: { type: "number" },
+              estimatedCostVnd: { type: "number" },
+              totalCostUsd: { type: "number" },
+              budgetPercent: { type: "integer" },
+              dailyTokenLimit: { type: "integer" },
+              todayTokens: { type: "integer" },
+            },
+          },
+          totals: { type: "object", additionalProperties: true },
+          byModel: { type: "array", items: { type: "object" } },
+          recentUsage: { type: "array", items: { type: "object" } },
+          recentTools: { type: "array", items: { type: "object" } },
+        },
+      },
+      SystemSetting: {
+        type: "object",
+        properties: {
+          key: { type: "string", example: "ai_chatbot_enabled" },
+          value: { type: "string", example: "true" },
+          updated_at: { type: "string", format: "date-time" },
+          updatedBy: { type: "object", nullable: true, additionalProperties: true },
+        },
+      },
+      InvitationTemplate: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string" },
+          preview_url: { type: "string" },
+          layout_config: { type: "object", additionalProperties: true },
+          is_active: { type: "boolean" },
+          usageCount: { type: "integer" },
+        },
+      },
     },
   },
   paths: {
@@ -782,6 +876,18 @@ const swaggerSpec = {
         responses: {
           200: { description: "Đặt lại mật khẩu thành công" },
           400: { description: "Token không hợp lệ hoặc đã hết hạn" },
+        },
+      },
+    },
+    "/api/auth/admin-only": {
+      get: {
+        tags: ["Auth"],
+        summary: "Xác thực quyền lớp 2 (Admin Only RBAC guard)",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: { description: "Xác thực thành công vai trò Quản trị viên" },
+          401: { description: "Chưa đăng nhập" },
+          403: { description: "Tài khoản không có quyền Quản trị viên" },
         },
       },
     },
@@ -3188,6 +3294,584 @@ const swaggerSpec = {
           },
         },
         responses: { 200: { description: "Đã xử lý báo cáo vi phạm" } },
+      },
+    },
+    "/api/admin/overview": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Thống kê tổng quan toàn hệ thống (KPIs, xu hướng 7 ngày, đơn hàng & đám cưới mới nhất)",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Báo cáo tổng quan quản trị",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/AdminOverview" },
+              },
+            },
+          },
+          403: { description: "Chỉ dành cho Quản trị viên" },
+        },
+      },
+    },
+    "/api/admin/users": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Danh sách người dùng (lọc vai trò, trạng thái hoạt động/khóa, tìm kiếm & phân trang)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "role", in: "query", schema: { type: "string", enum: ["all", "couple", "guest", "admin"] } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["all", "active", "locked"] } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 12, maximum: 50 } },
+        ],
+        responses: { 200: { description: "Danh sách người dùng & phân trang" } },
+      },
+    },
+    "/api/admin/users/{id}": {
+      patch: {
+        tags: ["Admin"],
+        summary: "[Admin] Cập nhật vai trò RBAC hoặc khóa/mở khóa tài khoản (chống tự khóa/tự hạ quyền, ghi ADMIN_UPDATE_USER)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  role: { type: "string", enum: ["couple", "guest", "admin"] },
+                  is_active: { type: "boolean" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Cập nhật người dùng thành công" },
+          400: { description: "Không thể tự khóa hoặc tự hạ quyền Admin" },
+          404: { description: "Không tìm thấy người dùng" },
+        },
+      },
+    },
+    "/api/admin/weddings": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Giám sát toàn bộ sự kiện đám cưới trên hệ thống",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["all", "draft", "active", "completed"] } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 10, maximum: 50 } },
+        ],
+        responses: { 200: { description: "Danh sách sự kiện đám cưới & thống kê đếm" } },
+      },
+    },
+    "/api/admin/orders": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Danh sách đơn nâng cấp gói Pro/VIP qua VietQR & tổng doanh thu",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["all", "pending", "paid", "rejected"] } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 12 } },
+        ],
+        responses: { 200: { description: "Danh sách đơn hàng & thống kê doanh thu" } },
+      },
+    },
+    "/api/admin/orders/{id}/approve": {
+      post: {
+        tags: ["Admin"],
+        summary: "[Admin] Duyệt đơn nâng cấp VietQR, kích hoạt gói cước & ghi ADMIN_APPROVE_ORDER",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Đã duyệt đơn và kích hoạt gói cước" },
+          400: { description: "Đơn đã duyệt trước đó" },
+          404: { description: "Không tìm thấy đơn hàng" },
+        },
+      },
+    },
+    "/api/admin/orders/{id}/reject": {
+      post: {
+        tags: ["Admin"],
+        summary: "[Admin] Từ chối đơn nâng cấp đang chờ duyệt & ghi ADMIN_REJECT_ORDER",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: { reason: { type: "string", maxLength: 255 } },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Đã từ chối đơn hàng" } },
+      },
+    },
+    "/api/admin/ai-ops": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Giám sát vận hành AI (Kill-Switch, chi phí LLM, hạn mức token ngày, phân bổ theo model & Tool Calling)",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Thông số vận hành AI Ops",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/AdminAiOps" },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/admin/ai-ops/settings": {
+      patch: {
+        tags: ["Admin"],
+        summary: "[Admin] Bật/tắt khẩn cấp Chatbot AI (Kill-Switch HTTP 503), đặt trần ngân sách tháng & hạn mức token ngày",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  enabled: { type: "boolean" },
+                  monthlyBudgetVnd: { type: "number", minimum: 0 },
+                  dailyTokenLimit: { type: "integer", minimum: 0 },
+                  reason: { type: "string", maxLength: 255 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Đã lưu cấu hình AI & ghi ADMIN_UPDATE_AI_SETTINGS" } },
+      },
+    },
+    "/api/admin/photo-reports": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Hàng đợi báo cáo ảnh vi phạm trên toàn hệ thống",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "status", in: "query", schema: { type: "string", enum: ["all", "open", "resolved", "dismissed"] } },
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 12 } },
+        ],
+        responses: { 200: { description: "Danh sách báo cáo ảnh vi phạm" } },
+      },
+    },
+    "/api/admin/photo-reports/{id}/resolve": {
+      post: {
+        tags: ["Admin"],
+        summary: "[Admin] Xử lý báo cáo ảnh vi phạm (hide_photo, delete_photo + dọn Cloudinary, dismiss)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["action"],
+                properties: {
+                  action: { type: "string", enum: ["hide_photo", "delete_photo", "dismiss"] },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Đã xử lý báo cáo ảnh & ghi audit_logs" } },
+      },
+    },
+    "/api/admin/audit-logs": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Tra cứu nhật ký hệ thống (audit_logs) theo hành động, đối tượng, khoảng thời gian, người thực hiện & từ khóa",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "action", in: "query", schema: { type: "string" } },
+          { name: "entityType", in: "query", schema: { type: "string" } },
+          { name: "actorId", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "entityId", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "range", in: "query", schema: { type: "string", enum: ["all", "24h", "7d", "30d"], default: "all" } },
+          { name: "from", in: "query", schema: { type: "string", format: "date-time" } },
+          { name: "to", in: "query", schema: { type: "string", format: "date-time" } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 15, maximum: 100 } },
+        ],
+        responses: { 200: { description: "Danh sách audit_logs kèm bộ đếm bộ lọc & phân trang" } },
+      },
+    },
+    "/api/admin/audit-logs/export": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Xuất nhật ký audit_logs dạng tệp CSV (UTF-8 BOM, chống CSV Formula Injection)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "action", in: "query", schema: { type: "string" } },
+          { name: "entityType", in: "query", schema: { type: "string" } },
+          { name: "range", in: "query", schema: { type: "string", enum: ["all", "24h", "7d", "30d"] } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 500, maximum: 1000 } },
+        ],
+        responses: {
+          200: {
+            description: "Tệp CSV chứa các bản ghi audit_logs",
+            content: { "text/csv": { schema: { type: "string" } } },
+          },
+        },
+      },
+    },
+    "/api/admin/audit-logs/{id}": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Xem chi tiết một bản ghi nhật ký hệ thống (old_value / new_value)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: {
+            description: "Chi tiết bản ghi audit_logs",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/AuditLog" },
+              },
+            },
+          },
+          404: { description: "Không tìm thấy bản ghi" },
+        },
+      },
+    },
+    "/api/admin/feedbacks": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Hộp thư góp ý người dùng (lọc theo trạng thái open/resolved & chuyên mục)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "status", in: "query", schema: { type: "string", enum: ["all", "open", "resolved"] } },
+          { name: "category", in: "query", schema: { type: "string" } },
+          { name: "search", in: "query", schema: { type: "string" } },
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 12 } },
+        ],
+        responses: { 200: { description: "Danh sách góp ý người dùng" } },
+      },
+    },
+    "/api/admin/feedbacks/{id}": {
+      patch: {
+        tags: ["Admin"],
+        summary: "[Admin] Cập nhật trạng thái xử lý góp ý & ghi chú quản trị",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["status"],
+                properties: {
+                  status: { type: "string", enum: ["open", "resolved"] },
+                  admin_note: { type: "string", maxLength: 1000 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Đã cập nhật trạng thái góp ý" } },
+      },
+    },
+    "/api/admin/invitation-templates": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Liệt kê kho mẫu thiệp cưới (Master Data)",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: "Danh sách mẫu thiệp cưới" } },
+      },
+      post: {
+        tags: ["Admin"],
+        summary: "[Admin] Thêm mẫu thiệp cưới mới",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["name"],
+                properties: {
+                  name: { type: "string" },
+                  preview_url: { type: "string" },
+                  layout_config: { type: "object", additionalProperties: true },
+                  is_active: { type: "boolean", default: true },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Đã thêm mẫu thiệp mới" } },
+      },
+    },
+    "/api/admin/invitation-templates/{id}": {
+      patch: {
+        tags: ["Admin"],
+        summary: "[Admin] Cập nhật thông tin hoặc trạng thái hiển thị mẫu thiệp cưới",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã cập nhật mẫu thiệp" } },
+      },
+      delete: {
+        tags: ["Admin"],
+        summary: "[Admin] Xóa mẫu thiệp cưới (chặn xóa nếu đang có thiệp sử dụng)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xóa mẫu thiệp" } },
+      },
+    },
+    "/api/admin/budget-templates": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Liệt kê bộ hạng mục ngân sách mẫu (budget_category_templates)",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: "Danh sách hạng mục ngân sách mẫu & tổng %" } },
+      },
+      post: {
+        tags: ["Admin"],
+        summary: "[Admin] Thêm hạng mục ngân sách mẫu mới",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["name", "suggested_percent"],
+                properties: {
+                  name: { type: "string", maxLength: 100 },
+                  suggested_percent: { type: "number", minimum: 0, maximum: 100 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Đã thêm hạng mục ngân sách mẫu" } },
+      },
+    },
+    "/api/admin/budget-templates/{id}": {
+      patch: {
+        tags: ["Admin"],
+        summary: "[Admin] Cập nhật tên hoặc tỷ lệ đề xuất hạng mục ngân sách mẫu",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã cập nhật hạng mục ngân sách mẫu" } },
+      },
+      delete: {
+        tags: ["Admin"],
+        summary: "[Admin] Xóa hạng mục ngân sách mẫu",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xóa hạng mục ngân sách mẫu" } },
+      },
+    },
+    "/api/admin/task-templates": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Liệt kê bộ mẫu Checklist công việc theo mốc thời gian",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: "Danh sách bộ mẫu checklist" } },
+      },
+      post: {
+        tags: ["Admin"],
+        summary: "[Admin] Tạo bộ mẫu Checklist công việc mới",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["name", "milestone"],
+                properties: {
+                  name: { type: "string", maxLength: 255 },
+                  milestone: { type: "string", enum: ["12m", "6m", "3m", "1m", "1w", "wedding_day"] },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Đã tạo bộ mẫu checklist" } },
+      },
+    },
+    "/api/admin/task-templates/{id}": {
+      delete: {
+        tags: ["Admin"],
+        summary: "[Admin] Xóa bộ mẫu Checklist công việc",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xóa bộ mẫu checklist" } },
+      },
+    },
+    "/api/admin/task-templates/{id}/items": {
+      post: {
+        tags: ["Admin"],
+        summary: "[Admin] Thêm đầu việc mẫu vào bộ Checklist",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["title", "offset_days"],
+                properties: {
+                  title: { type: "string", maxLength: 255 },
+                  offset_days: { type: "integer", minimum: -730, maximum: 365 },
+                  category: { type: "string", maxLength: 50 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Đã thêm đầu việc mẫu" } },
+      },
+    },
+    "/api/admin/task-template-items/{itemId}": {
+      delete: {
+        tags: ["Admin"],
+        summary: "[Admin] Xóa đầu việc mẫu khỏi bộ Checklist",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "itemId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xóa đầu việc mẫu" } },
+      },
+    },
+    "/api/admin/service-categories": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Liệt kê danh mục dịch vụ nhà cung cấp (Master Data)",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: "Danh sách danh mục dịch vụ" } },
+      },
+      post: {
+        tags: ["Admin"],
+        summary: "[Admin] Thêm danh mục dịch vụ cưới mới",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["name"],
+                properties: {
+                  name: { type: "string", maxLength: 100 },
+                  icon: { type: "string", maxLength: 50 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Đã thêm danh mục dịch vụ" } },
+      },
+    },
+    "/api/admin/service-categories/{id}": {
+      patch: {
+        tags: ["Admin"],
+        summary: "[Admin] Cập nhật danh mục dịch vụ cưới",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã cập nhật danh mục dịch vụ" } },
+      },
+      delete: {
+        tags: ["Admin"],
+        summary: "[Admin] Xóa danh mục dịch vụ cưới (chặn nếu đang có nhà cung cấp sử dụng)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Đã xóa danh mục dịch vụ" } },
+      },
+    },
+    "/api/admin/settings": {
+      get: {
+        tags: ["Admin"],
+        summary: "[Admin] Danh sách cấu hình hệ thống (system_settings)",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: "Danh sách cặp key/value cấu hình hệ thống" } },
+      },
+    },
+    "/api/admin/settings/{key}": {
+      put: {
+        tags: ["Admin"],
+        summary: "[Admin] Tạo mới hoặc cập nhật một khóa cấu hình hệ thống & ghi ADMIN_UPSERT_SETTING",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "key", in: "path", required: true, schema: { type: "string" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["value"],
+                properties: { value: { type: "string", maxLength: 255 } },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Đã lưu cấu hình hệ thống" } },
+      },
+      delete: {
+        tags: ["Admin"],
+        summary: "[Admin] Xóa khóa cấu hình hệ thống (chặn xóa các khóa cốt lõi maintenance_mode, ai_chatbot_enabled, ai_monthly_budget_vnd, llm_daily_token_limit)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "key", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          200: { description: "Đã xóa khóa cấu hình" },
+          400: { description: "Không thể xóa khóa hệ thống cốt lõi" },
+        },
       },
     },
   },
