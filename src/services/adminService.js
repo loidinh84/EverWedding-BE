@@ -872,9 +872,12 @@ const adminService = {
       (todayUsageAgg._sum.input_tokens || 0) +
       (todayUsageAgg._sum.output_tokens || 0);
 
-    const toolSummary = { success: 0, error: 0 };
+    const toolSummary = { success: 0, pending: 0, cancelled: 0, error: 0 };
     for (const g of toolStatusGroups) {
-      if (g.status === "success") toolSummary.success = g._count._all;
+      const st = String(g.status || "").toLowerCase();
+      if (st === "success") toolSummary.success += g._count._all;
+      else if (st === "pending") toolSummary.pending += g._count._all;
+      else if (st === "cancelled") toolSummary.cancelled += g._count._all;
       else toolSummary.error += g._count._all;
     }
 
@@ -902,6 +905,8 @@ const adminService = {
           (usageAgg._sum.input_tokens || 0) +
           (usageAgg._sum.output_tokens || 0),
         toolSuccess: toolSummary.success,
+        toolPending: toolSummary.pending,
+        toolCancelled: toolSummary.cancelled,
         toolErrors: toolSummary.error,
       },
       byModel: modelGroups.map((m) => ({

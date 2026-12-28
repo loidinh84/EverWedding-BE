@@ -6,7 +6,18 @@ import {
   computeEffectiveExpenseAmount,
   derivePaymentStatus,
 } from "./budgetService.js";
+import { recordAuditLog } from "../utils/auditLogger.js";
 import AppError from "../utils/AppError.js";
+
+const toDbVendorStatus = (status = "considering") => {
+  const normalized = String(status || "considering").trim().toLowerCase();
+  if (normalized === "completed") return "booked";
+  if (normalized === "cancelled") return "rejected";
+  if (["considering", "contacted", "booked", "rejected"].includes(normalized)) {
+    return normalized;
+  }
+  return "considering";
+};
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -517,7 +528,19 @@ const vendorService = {
       email: payload.email || null,
       address: payload.address || null,
       note: encodedNote,
-      status: nextStatus,
+      status: toDbVendorStatus(nextStatus),
+    });
+
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "CREATE_VENDOR",
+      entityType: "vendor",
+      entityId: created.id,
+      newValue: {
+        wedding_id: weddingId,
+        name: created.name,
+        status: created.status,
+      },
     });
 
     return serializeVendor(created);
@@ -564,7 +587,9 @@ const vendorService = {
     if (payload.phone !== undefined) updateData.phone = payload.phone;
     if (payload.email !== undefined) updateData.email = payload.email;
     if (payload.address !== undefined) updateData.address = payload.address;
-    if (payload.status !== undefined) updateData.status = payload.status;
+    if (payload.status !== undefined) {
+      updateData.status = toDbVendorStatus(payload.status);
+    }
     if (payload.note !== undefined || payload.contract !== undefined) {
       updateData.note = encodeNoteAndContract(nextNote, nextContract);
     }
@@ -606,16 +631,24 @@ const vendorService = {
     });
 
     const nextVendorStatus =
-      mergedContract?.status === "signed" &&
+      (mergedContract?.status === "signed" ||
+        mergedContract?.status === "completed") &&
       (existing.status === "considering" || existing.status === "contacted")
         ? "booked"
-        : mergedContract?.status === "completed"
-          ? "completed"
-          : existing.status;
+        : toDbVendorStatus(existing.status);
 
     const updated = await vendorRepository.update(vendorId, {
       note: encodeNoteAndContract(parsedExisting.note, mergedContract),
       status: nextVendorStatus,
+    });
+
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "UPSERT_VENDOR_CONTRACT",
+      entityType: "vendor",
+      entityId: vendorId,
+      oldValue: parsedExisting.contract || null,
+      newValue: mergedContract,
     });
 
     return serializeVendor(updated);
@@ -703,6 +736,20 @@ const vendorService = {
     }
 
     const budgetAlerts = await emitBudgetAlertsIfAny(wedding);
+
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "CREATE_VENDOR_PAYMENT",
+      entityType: "vendor",
+      entityId: vendor.id,
+      newValue: {
+        expense_id: created.id,
+        title: created.title,
+        paid_amount: paidAmount,
+        estimated_amount: estimatedAmount,
+        payment_status: paymentStatus,
+      },
+    });
 
     return {
       payment: serializePayment(created),

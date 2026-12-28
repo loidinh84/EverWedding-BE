@@ -7,6 +7,7 @@ import {
   verifyResetToken,
 } from "../utils/jwt.js";
 import { recordAuditLog } from "../utils/auditLogger.js";
+import { sendPasswordResetEmail } from "./emailService.js";
 
 const authService = {
   async register({ email, password, full_name }) {
@@ -95,8 +96,30 @@ const authService = {
       return { message: "Nếu email tồn tại, hướng dẫn đặt lại mật khẩu đã được gửi!" };
     }
 
-    // Tạo token đặt lại mật khẩu để gửi qua email (không bao giờ trả trực tiếp ra HTTP response)
-    generateResetToken({ id: user.id });
+    // Tạo token đặt lại mật khẩu và gửi qua emailService (không bao giờ trả token trực tiếp ra HTTP response)
+    const resetToken = generateResetToken({ id: user.id });
+    let delivery = { sent: false, skipped: true };
+    try {
+      delivery = await sendPasswordResetEmail({
+        toEmail: user.email,
+        fullName: user.full_name,
+        resetToken,
+      });
+    } catch (err) {
+      console.error("[authService] Failed to send password reset email:", err.message);
+    }
+
+    await recordAuditLog({
+      actorId: user.id,
+      action: "FORGOT_PASSWORD_REQUEST",
+      entityType: "user",
+      entityId: user.id,
+      newValue: {
+        email: user.email,
+        emailDispatched: Boolean(delivery?.sent),
+        skippedReason: delivery?.skipped ? delivery?.reason || "SMTP_NOT_CONFIGURED" : null,
+      },
+    });
 
     return {
       message: "Nếu email tồn tại, hướng dẫn đặt lại mật khẩu đã được gửi!",

@@ -11,6 +11,7 @@ import {
   resolveAuthorizedWeddingContext,
 } from "./aiService.js";
 import { validateAndNormalizePhone } from "../utils/phoneValidator.js";
+import { recordAuditLog } from "../utils/auditLogger.js";
 import AppError from "../utils/AppError.js";
 
 /**
@@ -1139,6 +1140,18 @@ export async function executeAiTool({
       confirmedByUser: false,
     });
 
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "AI_TOOL_CANCEL",
+      entityType: "ai_tool",
+      entityId: cancelledLog.id,
+      newValue: {
+        toolName: canonicalTool,
+        weddingId: wedding.id,
+        status: "cancelled",
+      },
+    });
+
     return {
       toolName: canonicalTool,
       toolLogId: cancelledLog.id,
@@ -1177,6 +1190,20 @@ export async function executeAiTool({
       }),
       status: "success",
       confirmedByUser: true,
+    });
+
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "AI_TOOL_EXECUTE",
+      entityType: "ai_tool",
+      entityId: logRow.id,
+      newValue: {
+        toolName: canonicalTool,
+        domain: result.domain,
+        recordId: result.record?.id || null,
+        weddingId: wedding.id,
+        confirmedByUser: true,
+      },
     });
 
     return {

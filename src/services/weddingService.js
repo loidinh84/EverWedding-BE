@@ -108,7 +108,20 @@ const weddingService = {
     }
 
     data.owner_id = user.id;
-    return weddingRepository.create(data);
+    const created = await weddingRepository.create(data);
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "CREATE_WEDDING",
+      entityType: "wedding",
+      entityId: created.id,
+      newValue: {
+        title: created.title,
+        slug: created.slug,
+        total_budget: Number(created.total_budget || 0),
+        status: created.status,
+      },
+    });
+    return created;
   },
 
   async getWeddings(query, user) {
@@ -147,7 +160,26 @@ const weddingService = {
       }
     }
 
-    return weddingRepository.updateById(id, data);
+    const updated = await weddingRepository.updateById(id, data);
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "UPDATE_WEDDING",
+      entityType: "wedding",
+      entityId: id,
+      oldValue: {
+        title: existing.title,
+        venue_name: existing.venue_name,
+        total_budget: Number(existing.total_budget || 0),
+        status: existing.status,
+      },
+      newValue: {
+        title: updated.title,
+        venue_name: updated.venue_name,
+        total_budget: Number(updated.total_budget || 0),
+        status: updated.status,
+      },
+    });
+    return updated;
   },
 
   async deleteWedding(id, user) {

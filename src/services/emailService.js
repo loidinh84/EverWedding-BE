@@ -347,3 +347,46 @@ export async function sendWeddingEmail({
     auditLogId,
   };
 }
+
+export async function sendPasswordResetEmail({
+  toEmail,
+  fullName = "",
+  resetToken,
+  transporter: customTransporter = null,
+}) {
+  const smtpUser = process.env.SMTP_USER;
+  const smtpPass = process.env.SMTP_PASS;
+  const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173")
+    .trim()
+    .replace(/\/+$/, "");
+  const resetUrl = `${frontendUrl}/reset-password?token=${encodeURIComponent(
+    resetToken
+  )}`;
+
+  if (!customTransporter && (!smtpUser || !smtpPass)) {
+    return {
+      sent: false,
+      skipped: true,
+      reason: "SMTP_NOT_CONFIGURED",
+      maskedRecipient: maskEmail(toEmail),
+    };
+  }
+
+  const transporter = customTransporter || createGmailTransporter();
+  const safeName = escapeHtml(fullName || "Quý khách");
+  const safeUrl = escapeHtml(resetUrl);
+
+  await transporter.sendMail({
+    from: `"EverWedding Support" <${smtpUser}>`,
+    to: toEmail,
+    subject: "Đặt lại mật khẩu tài khoản EverWedding",
+    text: `Xin chào ${fullName || "bạn"},\n\nNhấn vào liên kết sau để đặt lại mật khẩu EverWedding (hiệu lực 15 phút):\n${resetUrl}\n\nNếu bạn không yêu cầu thao tác này, vui lòng bỏ qua email này.`,
+    html: `<p>Xin chào <strong>${safeName}</strong>,</p><p>Nhấn vào liên kết sau để đặt lại mật khẩu EverWedding (hiệu lực 15 phút):</p><p><a href="${safeUrl}">${safeUrl}</a></p><p>Nếu bạn không yêu cầu thao tác này, vui lòng bỏ qua email này.</p>`,
+  });
+
+  return {
+    sent: true,
+    skipped: false,
+    maskedRecipient: maskEmail(toEmail),
+  };
+}

@@ -4,6 +4,7 @@ import tableRepository, {
   TABLE_INCLUDE,
 } from "../repositories/tableRepository.js";
 import { sanitizeGuestForViewer } from "../utils/piiSanitizer.js";
+import { recordAuditLog } from "../utils/auditLogger.js";
 import AppError from "../utils/AppError.js";
 
 const lockTablesInTransaction = async (tx, tableIds = []) => {
@@ -143,6 +144,18 @@ const tableService = {
       menu: tableData.menu ?? null,
       pos_x: tableData.pos_x ?? 0,
       pos_y: tableData.pos_y ?? 0,
+    });
+
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "CREATE_TABLE",
+      entityType: "table",
+      entityId: created.id,
+      newValue: {
+        wedding_id: weddingId,
+        name: created.name,
+        capacity: created.capacity,
+      },
     });
 
     return formatTable(created);
@@ -335,6 +348,20 @@ const tableService = {
           });
 
       const newOccupied = occupiedSeats + effectiveSeatCount;
+      await recordAuditLog({
+        tx,
+        actorId: user?.id || null,
+        action: "ASSIGN_SEAT",
+        entityType: "table",
+        entityId: tableId,
+        newValue: {
+          guest_id,
+          table_name: lockedTable.name,
+          seat_count: effectiveSeatCount,
+          occupiedSeats: newOccupied,
+          capacity: lockedTable.capacity,
+        },
+      });
       return {
         assignment,
         tableStats: {
