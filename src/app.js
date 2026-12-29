@@ -14,16 +14,41 @@ import budgetRoutes from "./routes/budgetRoutes.js";
 import aiRoutes from "./routes/aiRoutes.js";
 import giftRoutes from "./routes/giftRoutes.js";
 import subscriptionRoutes from "./routes/subscriptionRoutes.js";
+import vendorRoutes from "./routes/vendorRoutes.js";
 import taskRoutes from "./routes/taskRoutes.js";
 import albumRoutes from "./routes/albumRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
 import swaggerSpec from "./docs/swaggerSpec.js";
 import { redactSensitiveUrl } from "./utils/piiSanitizer.js";
 import { noStoreHeaders } from "./middlewares/rateLimitMiddleware.js";
 
 const app = express();
 
+app.set("trust proxy", 1);
 app.disable("x-powered-by");
-app.use(cors());
+
+const allowedOrigins = String(
+  process.env.CORS_ORIGINS || process.env.FRONTEND_URL || ""
+)
+  .split(",")
+  .map((o) => o.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || process.env.NODE_ENV !== "production" || allowedOrigins.length === 0) {
+        return callback(null, true);
+      }
+      const normalized = String(origin).trim().replace(/\/+$/, "");
+      if (allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+      return callback(new Error("CORS origin không được phép truy cập!"));
+    },
+    credentials: true,
+  })
+);
 app.use(express.json());
 
 app.use((req, res, next) => {
@@ -46,7 +71,7 @@ app.use(
   "/api/docs",
   swaggerUi.serve,
   swaggerUi.setup(swaggerSpec, {
-    customSiteTitle: "EverWedding API Docs v0.2",
+    customSiteTitle: "EverWedding API Docs v1.0-rc",
   })
 );
 
@@ -60,8 +85,10 @@ app.use("/api/budgets", budgetRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/gifts", giftRoutes);
 app.use("/api/subscriptions", subscriptionRoutes);
+app.use("/api/vendors", vendorRoutes);
 app.use("/api/tasks", taskRoutes);
 app.use("/api/albums", albumRoutes);
+app.use("/api/admin", adminRoutes);
 
 app.get("/api/health", async (req, res) => {
   try {
@@ -114,11 +141,39 @@ app.use((err, req, res, next) => {
     });
   }
 
+  if (err.code === "P2002") {
+    return res.status(409).json({
+      status: "fail",
+      message: "Dữ liệu bị trùng lặp, vui lòng kiểm tra lại!",
+    });
+  }
+
+  if (err.code === "P2025") {
+    return res.status(404).json({
+      status: "fail",
+      message: "Không tìm thấy bản ghi tương ứng!",
+    });
+  }
+
+  if (err.code === "P2003" || err.code === "P2004" || err.code === "P2000") {
+    return res.status(400).json({
+      status: "fail",
+      message: "Dữ liệu không hợp lệ hoặc vi phạm ràng buộc hệ thống!",
+    });
+  }
+
   const statusCode = err.statusCode || 500;
+  const isUnexpectedServerError =
+    statusCode >= 500 &&
+    !err.isOperational &&
+    (err.name?.startsWith("Prisma") || /Prisma|PostgresError/i.test(String(err.message || "")));
+
   return res.status(statusCode).json({
     status:
       err.status || (String(statusCode).startsWith("4") ? "fail" : "error"),
-    message: err.message || "Internal Server Error",
+    message: isUnexpectedServerError
+      ? "Đã xảy ra lỗi xử lý hệ thống, vui lòng thử lại sau!"
+      : err.message || "Internal Server Error",
   });
 });
 

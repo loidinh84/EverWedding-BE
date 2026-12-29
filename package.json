@@ -1,6 +1,6 @@
 {
   "name": "everwedding-be",
-  "version": "0.2.0",
+  "version": "1.0.0-rc.1",
   "description": "Backend API for EverWedding - Quan ly du an cong nghe thong tin",
   "type": "module",
   "main": "src/server.js",

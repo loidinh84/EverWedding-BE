@@ -16,6 +16,16 @@ import {
   buildGuestConciergePrompt,
   buildWeddingPlannerPrompt,
 } from "../prompts/weddingPlannerPrompt.js";
+import {
+  buildToolProposal,
+  detectDraftToolFromPrompt,
+  getToolsForMode,
+  logPendingToolProposals,
+} from "./aiToolService.js";
+import {
+  getActiveTrainedPrompt as fetchCachedTrainedPrompt,
+  retrieveRelevantKnowledge,
+} from "./aiTrainingService.js";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -374,32 +384,24 @@ class AIService {
   }
 
   /**
-   * Đọc System Prompt đang active từ bảng `chatbot_prompts` theo chế độ (`owner` | `guest`).
+   * Đọc System Prompt đang active từ bảng `chatbot_prompts` theo chế độ (`owner` | `guest`) (dùng cache 30s).
    */
   async getActiveTrainedPrompt(mode = "owner") {
-    try {
-      return await prisma.chatbot_prompts.findFirst({
-        where: { mode: mode === "guest" ? "guest" : "owner", is_active: true },
-        orderBy: { version: "desc" },
-        select: { id: true, mode: true, version: true, content: true },
-      });
-    } catch {
-      return null;
-    }
+    return fetchCachedTrainedPrompt(mode);
   }
 
   /**
-   * Tạo System Prompt hoàn chỉnh có nhúng ngữ cảnh sự kiện cưới phù hợp với chế độ:
-   * - `guest`: CHỈ đọc dữ liệu công khai (ngày cưới, địa điểm, lịch trình, dress code, lưu trú, FAQ).
-   * - `owner`: đọc thêm thống kê tổng quan khách mời, ngân sách, sơ đồ bàn tiệc, checklist, nhà cung cấp.
+   * Tạo System Prompt hoàn chỉnh có nhúng ngữ cảnh sự kiện cưới & Kho tri thức RAG phù hợp với chế độ:
+   * - `guest`: CHỈ đọc dữ liệu công khai (ngày cưới, địa điểm, lịch trình, dress code, lưu trú, FAQ, RAG guest/all).
+   * - `owner`: đọc thêm thống kê tổng quan khách mời, ngân sách, sơ đồ bàn tiệc, checklist, nhà cung cấp & RAG owner/all.
    * Mọi chuỗi đều đi qua bộ lọc che PII trước khi ghép vào prompt.
    */
-  async composeSystemPrompt({ wedding, weddingSlug, mode = "owner" }) {
+  async composeSystemPrompt({ wedding, weddingSlug, mode = "owner", query = "" }) {
     const safeMode = mode === "guest" ? "guest" : "owner";
     const formattedWeddingDate = formatDateVi(wedding?.wedding_date);
 
     if (safeMode === "guest") {
-      const [trainedPrompt, featureConfig, faqs] = await Promise.all([
+      const [trainedPrompt, featureConfig, faqs, ragDocs] = await Promise.all([
         this.getActiveTrainedPrompt("guest"),
         wedding?.id
           ? prisma.wedding_feature_configs
@@ -417,6 +419,9 @@ class AIService {
                 select: { question: true, answer: true },
               })
               .catch(() => [])
+          : Promise.resolve([]),
+        query
+          ? retrieveRelevantKnowledge(query, "guest", 3).catch(() => [])
           : Promise.resolve([]),
       ]);
 
@@ -436,6 +441,7 @@ class AIService {
         scheduleItems: extractScheduleItems(websiteCfg),
         travelTips: extractTravelTips(travelCfg),
         weddingFaqs: faqs,
+        ragKnowledgeDocs: ragDocs,
         trainedPromptContent: trainedPrompt?.content || "",
       });
 
@@ -443,6 +449,8 @@ class AIService {
         systemPrompt,
         promptVersion: trainedPrompt?.version || 0,
         faqCount: faqs.length,
+        ragUsedCount: ragDocs.length,
+        ragTitles: ragDocs.map((d) => d.title),
       };
     }
 
@@ -455,6 +463,7 @@ class AIService {
       tasksCount,
       vendorsCount,
       featureConfig,
+      ragDocs,
     ] = await Promise.all([
       this.getActiveTrainedPrompt("owner"),
       wedding?.id
@@ -506,6 +515,9 @@ class AIService {
             })
             .catch(() => null)
         : Promise.resolve(null),
+      query
+        ? retrieveRelevantKnowledge(query, "owner", 3).catch(() => [])
+        : Promise.resolve([]),
     ]);
 
     let guestStats = null;
@@ -588,6 +600,7 @@ class AIService {
       tasksCount,
       vendorsCount,
       scheduleItems: extractScheduleItems(featureConfig?.website_config || {}),
+      ragKnowledgeDocs: ragDocs,
       trainedPromptContent: trainedPrompt?.content || "",
       trainedPromptVersion: trainedPrompt?.version || null,
     });
@@ -596,6 +609,8 @@ class AIService {
       systemPrompt,
       promptVersion: trainedPrompt?.version || 0,
       faqCount: 0,
+      ragUsedCount: ragDocs.length,
+      ragTitles: ragDocs.map((d) => d.title),
     };
   }
 
@@ -631,12 +646,23 @@ class AIService {
     messages,
     temperature,
     maxTokens,
+    tools = [],
   }) {
     const controller = new AbortController();
     const timer = setTimeout(
       () => controller.abort(),
       aiConfig.defaults.timeoutMs
     );
+
+    const requestBody = {
+      model,
+      messages,
+      temperature,
+      max_tokens: maxTokens,
+      ...(Array.isArray(tools) && tools.length > 0
+        ? { tools, tool_choice: "auto" }
+        : {}),
+    };
 
     try {
       const response = await fetch(endpoint, {
@@ -645,12 +671,7 @@ class AIService {
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify({
-          model,
-          messages,
-          temperature,
-          max_tokens: maxTokens,
-        }),
+        body: JSON.stringify(requestBody),
         signal: controller.signal,
       });
 
@@ -669,11 +690,58 @@ class AIService {
     }
   }
 
+  _buildDraftReplyText(proposals = []) {
+    if (!Array.isArray(proposals) || proposals.length === 0) return "";
+    const lines = proposals.map(
+      (item, idx) => `${idx + 1}. **${item.title}**: ${item.summary}`
+    );
+    return `Én Hỷ đã chuẩn bị bản ghi nháp theo yêu cầu của hai bạn (chưa tự động lưu vào hệ thống):\n\n${lines.join("\n")}\n\nHai bạn vui lòng kiểm tra kỹ thông tin trên thẻ xác nhận bên dưới rồi bấm **Xác nhận lưu** hoặc **Hủy bỏ** nhé.`;
+  }
+
+  _extractProposalsFromToolCalls(toolCalls = [], fallbackDraft = null) {
+    if (!Array.isArray(toolCalls) || toolCalls.length === 0) return [];
+    const proposals = [];
+    for (const tc of toolCalls) {
+      const fnName = tc?.function?.name;
+      if (!fnName) continue;
+      let parsedArgs = {};
+      try {
+        parsedArgs =
+          typeof tc.function.arguments === "string"
+            ? JSON.parse(tc.function.arguments)
+            : tc.function.arguments || {};
+      } catch {
+        parsedArgs = {};
+      }
+
+      // Khôi phục SĐT/Email gốc từ tin nhắn người dùng cho thẻ nháp trên màn hình Owner
+      // (tránh lộ PII sang LLM nhưng vẫn giúp cặp đôi xác nhận đúng thông tin vừa gõ)
+      if (
+        fallbackDraft &&
+        fallbackDraft.toolName === "add_guest_draft" &&
+        (fnName === "add_guest_draft" || fnName === "add_guest" || fnName === "create_guest")
+      ) {
+        if (!parsedArgs.phone || /REDACTED/i.test(String(parsedArgs.phone))) {
+          parsedArgs.phone = fallbackDraft.params?.phone || undefined;
+        }
+        if (!parsedArgs.email || /REDACTED/i.test(String(parsedArgs.email))) {
+          parsedArgs.email = fallbackDraft.params?.email || undefined;
+        }
+      }
+
+      const proposal = buildToolProposal(fnName, parsedArgs, tc?.id || null);
+      if (proposal) {
+        proposals.push(proposal);
+      }
+    }
+    return proposals;
+  }
+
   /**
    * Sinh phản hồi AI hoàn chỉnh:
    * 1. Chạy bộ lọc phạm vi / Prompt Injection / bảo vệ dữ liệu riêng tư (aiGuardrail).
    * 2. Bắt buộc che PII (SĐT, Email, STK/Thẻ ngân hàng, CCCD) trong cả System Prompt lẫn hội thoại trước khi gửi LLM.
-   * 3. Gọi LLM API có cơ chế phục hồi tự động khi chạm giới hạn TPM.
+   * 3. Gọi LLM API kèm Tool Calling (chế độ owner có quyền ghi) -> chuyển mọi tool ghi thành thẻ nháp chờ xác nhận (pendingActions).
    */
   async generateChatResponse({
     messages = [],
@@ -682,11 +750,15 @@ class AIService {
     temperature = aiConfig.defaults.temperature,
     maxTokens = aiConfig.defaults.maxTokens,
     mode = "owner",
+    memberRole = "guest",
+    rawUserMessage = "",
   }) {
     const startedAt = Date.now();
     const safeMode = mode === "guest" ? "guest" : "owner";
     const lastUserMessage =
       [...messages].reverse().find((m) => m.role === "user")?.content || "";
+    const effectiveRawUserMessage = String(rawUserMessage || lastUserMessage || "");
+    const availableTools = getToolsForMode(safeMode, memberRole);
 
     // Bước 1: Kiểm tra Guardrail phạm vi & chống Prompt Injection trước khi gọi LLM
     const guardResult = evaluateScopeGuardrail(lastUserMessage, {
@@ -709,6 +781,7 @@ class AIService {
           redacted: maskedCheck.hasPii,
           counts: maskedCheck.redactions,
         },
+        pendingActions: [],
       };
     }
 
@@ -738,13 +811,22 @@ class AIService {
         piiCounts.idNumber >
       0;
 
+    const fallbackDraft =
+      availableTools.length > 0
+        ? detectDraftToolFromPrompt(effectiveRawUserMessage)
+        : null;
+
     // Bước 3: Chế độ dự phòng khi chưa cấu hình API key
     const apiKey = aiConfig.openai.apiKey;
     const effectiveModel = (model || aiConfig.openai.defaultModel).trim();
 
     if (!apiKey) {
+      const pendingActions = fallbackDraft ? [fallbackDraft] : [];
       return {
-        reply: this._buildDemoReply(lastUserMessage, safeMode),
+        reply:
+          pendingActions.length > 0
+            ? this._buildDraftReplyText(pendingActions)
+            : this._buildDemoReply(lastUserMessage, safeMode),
         provider: "demo-mode",
         model: "demo-assistant",
         usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
@@ -752,6 +834,7 @@ class AIService {
         latencyMs: Date.now() - startedAt,
         guardrail: { blocked: false, reason: null },
         piiProtection: { redacted: piiRedacted, counts: piiCounts },
+        pendingActions,
       };
     }
 
@@ -771,6 +854,7 @@ class AIService {
       messages: requestMessages,
       temperature,
       maxTokens,
+      tools: availableTools,
     });
 
     if (!response.ok) {
@@ -779,7 +863,9 @@ class AIService {
       const isTokenLimitError =
         response.status === 413 ||
         response.status === 429 ||
-        /tokens per minute|request too large|rate_limit_exceeded/i.test(errMsg);
+        /tokens per minute|request too large|rate_limit_exceeded|tool_use_failed/i.test(
+          errMsg
+        );
 
       if (isTokenLimitError) {
         const compactPrompt =
@@ -807,8 +893,10 @@ class AIService {
             const retryReply = maskPiiForLlm(rawRetryReply).sanitizedText;
             const inputTokens = retry.data?.usage?.prompt_tokens || 0;
             const outputTokens = retry.data?.usage?.completion_tokens || 0;
+            const pendingActions = fallbackDraft ? [fallbackDraft] : [];
             return {
-              reply: retryReply,
+              reply:
+                retryReply || this._buildDraftReplyText(pendingActions),
               provider: aiConfig.defaultProvider,
               model: effectiveModel,
               usage: {
@@ -822,6 +910,7 @@ class AIService {
               latencyMs: Date.now() - startedAt,
               guardrail: { blocked: false, reason: null },
               piiProtection: { redacted: piiRedacted, counts: piiCounts },
+              pendingActions,
             };
           }
         } catch {
@@ -832,8 +921,25 @@ class AIService {
       throw new AppError(errMsg, response.status >= 500 ? 502 : 400);
     }
 
-    const rawReply = data?.choices?.[0]?.message?.content?.trim() || "";
-    const reply = maskPiiForLlm(rawReply).sanitizedText;
+    const choiceMsg = data?.choices?.[0]?.message || {};
+    const toolCalls = Array.isArray(choiceMsg.tool_calls)
+      ? choiceMsg.tool_calls
+      : [];
+    let pendingActions = this._extractProposalsFromToolCalls(
+      toolCalls,
+      fallbackDraft
+    );
+    if (pendingActions.length === 0 && fallbackDraft) {
+      pendingActions = [fallbackDraft];
+    }
+
+    const rawReply = choiceMsg?.content?.trim() || "";
+    const maskedReply = rawReply ? maskPiiForLlm(rawReply).sanitizedText : "";
+    const reply =
+      maskedReply ||
+      this._buildDraftReplyText(pendingActions) ||
+      "Én Hỷ đã nhận được yêu cầu của hai bạn.";
+
     const inputTokens = data?.usage?.prompt_tokens || 0;
     const outputTokens = data?.usage?.completion_tokens || 0;
     const totalTokens = data?.usage?.total_tokens || inputTokens + outputTokens;
@@ -847,6 +953,7 @@ class AIService {
       latencyMs: Date.now() - startedAt,
       guardrail: { blocked: false, reason: null },
       piiProtection: { redacted: piiRedacted, counts: piiCounts },
+      pendingActions,
     };
   }
 
@@ -870,11 +977,15 @@ class AIService {
       allowSlugInOwnerMode: Boolean(user && payload.mode === "owner"),
     });
 
-    const { systemPrompt, promptVersion, faqCount } =
+    const rawLatestUserMsg =
+      [...messages].reverse().find((m) => m.role === "user")?.content || "";
+
+    const { systemPrompt, promptVersion, faqCount, ragUsedCount, ragTitles } =
       await this.composeSystemPrompt({
         wedding: authCtx.wedding,
         weddingSlug: authCtx.wedding?.slug || payload.weddingSlug,
         mode: authCtx.mode,
+        query: rawLatestUserMsg,
       });
 
     const result = await this.generateChatResponse({
@@ -884,6 +995,8 @@ class AIService {
       temperature: payload.temperature ?? aiConfig.defaults.temperature,
       maxTokens: payload.maxTokens ?? aiConfig.defaults.maxTokens,
       mode: authCtx.mode,
+      memberRole: authCtx.memberRole,
+      rawUserMessage: rawLatestUserMsg,
     });
 
     return {
@@ -893,6 +1006,8 @@ class AIService {
       weddingId: authCtx.wedding?.id || null,
       promptVersion,
       faqCount,
+      ragUsedCount: ragUsedCount || 0,
+      ragTitles: ragTitles || [],
     };
   }
 
@@ -981,11 +1096,12 @@ class AIService {
       .map((m) => ({ role: m.role, content: m.content }));
     historyMessages.push({ role: "user", content: payload.message });
 
-    const { systemPrompt, promptVersion, faqCount } =
+    const { systemPrompt, promptVersion, faqCount, ragUsedCount, ragTitles } =
       await this.composeSystemPrompt({
         wedding,
         weddingSlug: wedding.slug,
         mode: effectiveMode,
+        query: payload.message,
       });
 
     const aiResult = await this.generateChatResponse({
@@ -995,6 +1111,8 @@ class AIService {
       temperature: payload.temperature ?? aiConfig.defaults.temperature,
       maxTokens: payload.maxTokens ?? aiConfig.defaults.maxTokens,
       mode: effectiveMode,
+      memberRole: effectiveRole,
+      rawUserMessage: payload.message,
     });
 
     // Luôn che PII (SĐT, Email, STK, CCCD) trước khi lưu vào chat_messages ở cả 2 chế độ (owner & guest)
@@ -1027,6 +1145,11 @@ class AIService {
       }),
     ]);
 
+    const loggedPendingActions = await logPendingToolProposals(
+      session.id,
+      aiResult.pendingActions || []
+    );
+
     return {
       sessionId: session.id,
       weddingId: session.wedding_id,
@@ -1040,8 +1163,11 @@ class AIService {
       latencyMs: aiResult.latencyMs,
       guardrail: aiResult.guardrail,
       piiProtection: aiResult.piiProtection,
+      pendingActions: loggedPendingActions,
       promptVersion,
       faqCount,
+      ragUsedCount: ragUsedCount || 0,
+      ragTitles: ragTitles || [],
       userMessage,
       assistantMessage,
     };

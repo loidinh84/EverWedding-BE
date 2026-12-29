@@ -114,11 +114,22 @@ const assertValidVendor = async (vendorId, weddingId) => {
   }
 };
 
+const toDbTaskStatus = (status) => {
+  if (status === "in_progress") return "doing";
+  return status;
+};
+
+const fromDbTaskStatus = (status) => {
+  if (status === "doing") return "in_progress";
+  return status || "todo";
+};
+
 const serializeTask = (task, weddingDate = null) => {
+  const normalizedStatus = fromDbTaskStatus(task.status);
   const dueDateStr = toDateOnlyString(task.due_date);
   const daysUntilDue = dueDateStr ? diffDaysUtc(dueDateStr) : null;
   const isOverdue =
-    task.status !== "done" && daysUntilDue !== null && daysUntilDue < 0;
+    normalizedStatus !== "done" && daysUntilDue !== null && daysUntilDue < 0;
 
   let milestone = "unscheduled";
   if (dueDateStr && weddingDate) {
@@ -135,7 +146,7 @@ const serializeTask = (task, weddingDate = null) => {
     description: task.description ?? null,
     due_date: dueDateStr,
     priority: task.priority,
-    status: task.status,
+    status: normalizedStatus,
     category: task.category ?? null,
     assignee: task.users ?? null,
     vendor: task.vendors ?? null,
@@ -218,7 +229,7 @@ const taskService = {
 
     const rawTasks = await taskRepository.findAllByWedding({
       weddingId,
-      status: queryParams.status,
+      status: queryParams.status ? toDbTaskStatus(queryParams.status) : undefined,
       priority: queryParams.priority,
       category: queryParams.category,
       assigneeId: queryParams.assignee_id,
@@ -280,7 +291,7 @@ const taskService = {
       description: payload.description || null,
       due_date: payload.due_date ? new Date(payload.due_date) : null,
       priority: payload.priority || "medium",
-      status: payload.status || "todo",
+      status: toDbTaskStatus(payload.status || "todo"),
       category: payload.category || null,
     });
 
@@ -320,7 +331,9 @@ const taskService = {
       updateData.due_date = payload.due_date ? new Date(payload.due_date) : null;
     }
     if (payload.priority !== undefined) updateData.priority = payload.priority;
-    if (payload.status !== undefined) updateData.status = payload.status;
+    if (payload.status !== undefined) {
+      updateData.status = toDbTaskStatus(payload.status);
+    }
     if (payload.category !== undefined) updateData.category = payload.category;
 
     const updated = await taskRepository.update(taskId, updateData);
