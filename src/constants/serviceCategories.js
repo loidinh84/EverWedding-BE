@@ -2,6 +2,7 @@ export const VENDOR_STATUSES = [
   "considering",
   "contacted",
   "booked",
+  "rejected",
   "completed",
   "cancelled",
 ];

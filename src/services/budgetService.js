@@ -6,6 +6,7 @@ import {
   BUDGET_TIER_PRESETS,
   allocateBudgetByTemplates,
 } from "../constants/budgetCategoryTemplates.js";
+import { recordAuditLog } from "../utils/auditLogger.js";
 import AppError from "../utils/AppError.js";
 
 const UUID_REGEX =
@@ -541,6 +542,25 @@ const budgetService = {
     const summary = buildBudgetSummaryAndAlerts(wedding, categories);
     await emitAlertNotifications(wedding, summary.alerts);
 
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "UPDATE_EXPENSE",
+      entityType: "expense",
+      entityId: expenseId,
+      oldValue: {
+        title: existing.title,
+        actual_amount: toMoney(existing.actual_amount),
+        paid_amount: toMoney(existing.paid_amount),
+        payment_status: existing.payment_status,
+      },
+      newValue: {
+        title: updated.title,
+        actual_amount: nextActual,
+        paid_amount: nextPaid,
+        payment_status: paymentStatus,
+      },
+    });
+
     return {
       category: serializeCategoryWithStats(updated),
       budgetAlerts: summary.alerts,
@@ -652,6 +672,21 @@ const budgetService = {
     const summary = buildBudgetSummaryAndAlerts(wedding, categories);
     await emitAlertNotifications(wedding, summary.alerts);
 
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "CREATE_EXPENSE",
+      entityType: "expense",
+      entityId: created.id,
+      newValue: {
+        wedding_id: weddingId,
+        title: created.title,
+        estimated_amount: estimatedAmount,
+        actual_amount: actualAmount,
+        paid_amount: paidAmount,
+        payment_status: paymentStatus,
+      },
+    });
+
     return {
       expense: serializeExpense(created),
       budgetAlerts: summary.alerts,
@@ -757,6 +792,25 @@ const budgetService = {
     const summary = buildBudgetSummaryAndAlerts(wedding, categories);
     await emitAlertNotifications(wedding, summary.alerts);
 
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "UPDATE_EXPENSE",
+      entityType: "expense",
+      entityId: expenseId,
+      oldValue: {
+        title: existing.title,
+        actual_amount: toMoney(existing.actual_amount),
+        paid_amount: toMoney(existing.paid_amount),
+        payment_status: existing.payment_status,
+      },
+      newValue: {
+        title: updated.title,
+        actual_amount: nextActual,
+        paid_amount: nextPaid,
+        payment_status: paymentStatus,
+      },
+    });
+
     return {
       expense: serializeExpense(updated),
       budgetAlerts: summary.alerts,
@@ -777,6 +831,19 @@ const budgetService = {
     });
 
     await budgetRepository.deleteExpense(expenseId);
+
+    await recordAuditLog({
+      actorId: user?.id || null,
+      action: "DELETE_EXPENSE",
+      entityType: "expense",
+      entityId: expenseId,
+      oldValue: {
+        wedding_id: existing.wedding_id,
+        title: existing.title,
+        actual_amount: toMoney(existing.actual_amount),
+      },
+      newValue: { deleted: true },
+    });
 
     const categories = await budgetRepository.findCategoriesByWedding(
       existing.wedding_id

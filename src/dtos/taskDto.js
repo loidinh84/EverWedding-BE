@@ -65,9 +65,10 @@ export const createTaskSchema = z.object({
     })
     .default("medium"),
   status: z
-    .enum(TASK_STATUSES, {
+    .enum([...TASK_STATUSES, "doing"], {
       error: "Trạng thái công việc không hợp lệ (todo, in_progress hoặc done)!",
     })
+    .transform((val) => (val === "doing" ? "in_progress" : val))
     .default("todo"),
   category: z
     .string()
@@ -100,9 +101,10 @@ export const updateTaskSchema = z
       })
       .optional(),
     status: z
-      .enum(TASK_STATUSES, {
+      .enum([...TASK_STATUSES, "doing"], {
         error: "Trạng thái công việc không hợp lệ (todo, in_progress hoặc done)!",
       })
+      .transform((val) => (val === "doing" ? "in_progress" : val))
       .optional(),
     category: z
       .string()
@@ -118,9 +120,10 @@ export const updateTaskSchema = z
 export const filterTaskQuerySchema = z.object({
   wedding_id: z.string().uuid("Thông tin đám cưới không hợp lệ!"),
   status: z
-    .enum(TASK_STATUSES, {
+    .enum([...TASK_STATUSES, "doing"], {
       error: "Trạng thái công việc không hợp lệ (todo, in_progress hoặc done)!",
     })
+    .transform((val) => (val === "doing" ? "in_progress" : val))
     .optional(),
   priority: z
     .enum(TASK_PRIORITIES, {

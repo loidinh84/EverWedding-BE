@@ -20,6 +20,13 @@ const moneyField = (label) =>
     .min(0, `${label} không được âm!`)
     .max(999999999999999, `${label} vượt quá giới hạn cho phép!`);
 
+const positiveMoneyField = (label) =>
+  z.coerce
+    .number()
+    .finite(`${label} không hợp lệ!`)
+    .positive(`${label} phải lớn hơn 0!`)
+    .max(999999999999999, `${label} vượt quá giới hạn cho phép!`);
+
 export const createGiftSchema = z.object({
   wedding_id: z.string().uuid("Thông tin đám cưới không hợp lệ!"),
   guest_id: optionalUuidField("Khách mời không hợp lệ!"),
@@ -28,7 +35,7 @@ export const createGiftSchema = z.object({
     .trim()
     .min(1, "Vui lòng nhập tên người gửi quà mừng.")
     .max(255, "Tên người gửi tối đa 255 ký tự."),
-  amount: moneyField("Số tiền mừng").default(0),
+  amount: positiveMoneyField("Số tiền mừng"),
   message: z
     .string()
     .trim()
@@ -50,7 +57,7 @@ export const updateGiftSchema = z
       .min(1, "Tên người gửi không được để trống.")
       .max(255, "Tên người gửi tối đa 255 ký tự.")
       .optional(),
-    amount: moneyField("Số tiền mừng").optional(),
+    amount: positiveMoneyField("Số tiền mừng").optional(),
     message: z
       .string()
       .trim()
@@ -73,7 +80,7 @@ export const publicGiftSchema = z.object({
     .trim()
     .min(1, "Vui lòng nhập tên người gửi quà mừng.")
     .max(255, "Tên người gửi tối đa 255 ký tự."),
-  amount: moneyField("Số tiền mừng").default(0),
+  amount: positiveMoneyField("Số tiền mừng"),
   message: z
     .string()
     .trim()
