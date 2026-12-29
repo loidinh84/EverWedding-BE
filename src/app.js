@@ -3,7 +3,13 @@ import cors from "cors";
 import morgan from "morgan";
 import swaggerUi from "swagger-ui-express";
 import { ZodError } from "zod";
-import prisma from "./config/db.js";
+import prisma, { checkDatabaseConnection } from "./config/db.js";
+import {
+  getAllowedCorsOrigins,
+  isNeonSslDatabaseUrl,
+  isProduction,
+} from "./config/env.js";
+import AppError from "./utils/AppError.js";
 import authRoutes from "./routes/authRoutes.js";
 import weddingRoutes from "./routes/weddingRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
@@ -27,35 +33,40 @@ const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
-const allowedOrigins = String(
-  process.env.CORS_ORIGINS || process.env.FRONTEND_URL || ""
-)
-  .split(",")
-  .map((o) => o.trim().replace(/\/+$/, ""))
-  .filter(Boolean);
+const allowedOrigins = getAllowedCorsOrigins();
 
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || process.env.NODE_ENV !== "production" || allowedOrigins.length === 0) {
+      if (!origin || !isProduction() || allowedOrigins.length === 0) {
         return callback(null, true);
       }
       const normalized = String(origin).trim().replace(/\/+$/, "");
       if (allowedOrigins.includes(normalized)) {
         return callback(null, true);
       }
-      return callback(new Error("CORS origin không được phép truy cập!"));
+      return callback(new AppError("CORS origin không được phép truy cập!", 403));
     },
     credentials: true,
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: "2mb" }));
 
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-XSS-Protection", "0");
+  if (
+    isProduction() ||
+    req.secure ||
+    req.headers["x-forwarded-proto"] === "https"
+  ) {
+    res.setHeader(
+      "Strict-Transport-Security",
+      "max-age=31536000; includeSubDomains"
+    );
+  }
   next();
 });
 
@@ -90,21 +101,52 @@ app.use("/api/tasks", taskRoutes);
 app.use("/api/albums", albumRoutes);
 app.use("/api/admin", adminRoutes);
 
+app.get("/", (req, res) => {
+  res.status(200).json({
+    status: "success",
+    service: "EverWedding Backend API",
+    version: "1.0.0-rc.1",
+    environment: process.env.NODE_ENV || "development",
+    docs: "/api/docs",
+    health: "/api/health",
+    timestamp: new Date().toISOString(),
+  });
+});
+
 app.get("/api/health", async (req, res) => {
   try {
+    const dbCheck = await checkDatabaseConnection({ retries: 2, delayMs: 1000 });
     const userCount = await prisma.user.count();
+    const isHttps =
+      Boolean(req.secure) || req.headers["x-forwarded-proto"] === "https";
 
     res.status(200).json({
       status: "success",
       message: "EverWedding API is running",
-      data: { totalUsers: userCount },
+      data: {
+        totalUsers: userCount,
+        database: {
+          status: "connected",
+          provider: "neon-postgresql",
+          ssl: isNeonSslDatabaseUrl(),
+          latencyMs: dbCheck.latencyMs,
+          attempts: dbCheck.attempts,
+        },
+        service: {
+          version: "1.0.0-rc.1",
+          environment: process.env.NODE_ENV || "development",
+          uptimeSeconds: Math.round(process.uptime()),
+          https: isHttps,
+        },
+      },
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
-    res.status(500).json({
+    res.status(503).json({
       status: "error",
       message: "Database connection failed",
-      error: err.message,
+      ...(isProduction() ? {} : { error: err.message }),
+      timestamp: new Date().toISOString(),
     });
   }
 });
