@@ -4,9 +4,18 @@
   "description": "Backend API for EverWedding - Quan ly du an cong nghe thong tin",
   "type": "module",
   "main": "src/server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "nodemon src/server.js",
+    "build": "prisma generate",
+    "postinstall": "prisma generate",
     "start": "node src/server.js",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:backup": "node scripts/dbBackup.js",
+    "deploy:verify": "node scripts/verifyDeploy.js",
     "seed": "node prisma/seed.js",
     "seed:budget": "node prisma/seed.js"
   },
