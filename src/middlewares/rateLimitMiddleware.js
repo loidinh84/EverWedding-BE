@@ -58,6 +58,12 @@ export const createRateLimiter = ({
   };
 };
 
+export const publicGuestReadRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 240,
+  message: "Quá nhiều yêu cầu truy cập trang cưới công khai, vui lòng thử lại sau 1 phút.",
+});
+
 export const publicGuestRateLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   max: 60,

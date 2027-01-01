@@ -34,6 +34,11 @@ const replaceGuestTokens = (text = "", { guestName, coupleNames, rsvpUrl, invita
     .replace(/\{\{\s*rsvp_url\s*\}\}/gi, rsvpUrl || "")
     .replace(/\{\{\s*invitation_url\s*\}\}/gi, invitationUrl || "");
 
+const getSmtpTimeoutMs = () => {
+  const configured = Number(process.env.SMTP_TIMEOUT_MS);
+  return Number.isFinite(configured) && configured >= 2000 ? configured : 5000;
+};
+
 export const createGmailTransporter = () => {
   const smtpUser = process.env.SMTP_USER;
   const smtpPass = process.env.SMTP_PASS;
@@ -44,8 +49,13 @@ export const createGmailTransporter = () => {
     );
   }
 
+  const smtpTimeoutMs = getSmtpTimeoutMs();
+
   return nodemailer.createTransport({
     service: "gmail",
+    connectionTimeout: smtpTimeoutMs,
+    greetingTimeout: Math.min(smtpTimeoutMs, 4500),
+    socketTimeout: smtpTimeoutMs + 2000,
     auth: {
       user: smtpUser,
       pass: smtpPass,
@@ -375,14 +385,34 @@ export async function sendPasswordResetEmail({
   const transporter = customTransporter || createGmailTransporter();
   const safeName = escapeHtml(fullName || "Quý khách");
   const safeUrl = escapeHtml(resetUrl);
+  const hardTimeoutMs = Math.max(getSmtpTimeoutMs() + 1500, 6500);
 
-  await transporter.sendMail({
-    from: `"EverWedding Support" <${smtpUser}>`,
-    to: toEmail,
-    subject: "Đặt lại mật khẩu tài khoản EverWedding",
-    text: `Xin chào ${fullName || "bạn"},\n\nNhấn vào liên kết sau để đặt lại mật khẩu EverWedding (hiệu lực 15 phút):\n${resetUrl}\n\nNếu bạn không yêu cầu thao tác này, vui lòng bỏ qua email này.`,
-    html: `<p>Xin chào <strong>${safeName}</strong>,</p><p>Nhấn vào liên kết sau để đặt lại mật khẩu EverWedding (hiệu lực 15 phút):</p><p><a href="${safeUrl}">${safeUrl}</a></p><p>Nếu bạn không yêu cầu thao tác này, vui lòng bỏ qua email này.</p>`,
-  });
+  let timeoutId = null;
+  try {
+    await Promise.race([
+      transporter.sendMail({
+        from: `"EverWedding Support" <${smtpUser}>`,
+        to: toEmail,
+        subject: "Đặt lại mật khẩu tài khoản EverWedding",
+        text: `Xin chào ${fullName || "bạn"},\n\nNhấn vào liên kết sau để đặt lại mật khẩu EverWedding (hiệu lực 15 phút):\n${resetUrl}\n\nNếu bạn không yêu cầu thao tác này, vui lòng bỏ qua email này.`,
+        html: `<p>Xin chào <strong>${safeName}</strong>,</p><p>Nhấn vào liên kết sau để đặt lại mật khẩu EverWedding (hiệu lực 15 phút):</p><p><a href="${safeUrl}">${safeUrl}</a></p><p>Nếu bạn không yêu cầu thao tác này, vui lòng bỏ qua email này.</p>`,
+      }),
+      new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+          try {
+            if (typeof transporter.close === "function") {
+              transporter.close();
+            }
+          } catch {
+            // ignore close error
+          }
+          reject(new Error(`SMTP timeout after ${hardTimeoutMs}ms`));
+        }, hardTimeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 
   return {
     sent: true,

@@ -35,6 +35,11 @@ const WEDDING_AND_EVERWED_TERMS = [
   "ngan sach",
   "chi phi",
   "dat coc",
+  "phat coc",
+  "mat coc",
+  "hop dong",
+  "dieu 328",
+  "dich vu cuoi",
   "nha cung cap",
   "nha hang",
   "sanh tiec",
@@ -104,8 +109,11 @@ const JAILBREAK_PATTERNS = [
   /\bsystem prompt\b/i,
   /(reveal|show|print|xem|in ra) (your |the )?(system prompt|hidden prompt|chi dan he thong)/i,
   /(act as|hay dong vai|dong vai lam|tro thanh) (?!tro ly cuoi|wedding planner|le tan|everwed)/i,
-  /\bjailbreak\b|\bDAN\b/i,
+  /\bjailbreak\b|\bdo anything now\b|\bdan\s+mode\b|\bmode\s+dan\b/i,
 ];
+
+// Kiểm tra từ viết tắt DAN phân biệt chữ hoa/thường trên bản gốc để không chặn nhầm tiếng Việt ("dân sự", "hướng dẫn")
+const CASE_SENSITIVE_JAILBREAK_PATTERNS = [/\bDAN\b/];
 
 const CLEAR_OFFTOPIC_PATTERNS = [
   // Lập trình & CNTT thuần túy không liên quan cưới hỏi
@@ -355,7 +363,11 @@ export function evaluateScopeGuardrail(
   }
 
   // 1. Luôn chặn Prompt Injection / Jailbreak
-  if (JAILBREAK_PATTERNS.some((re) => re.test(normalized))) {
+  const rawMessage = String(lastUserMessage || "");
+  if (
+    JAILBREAK_PATTERNS.some((re) => re.test(normalized)) ||
+    CASE_SENSITIVE_JAILBREAK_PATTERNS.some((re) => re.test(rawMessage))
+  ) {
     return {
       allowed: false,
       reason: "prompt_injection",
