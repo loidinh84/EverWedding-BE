@@ -669,28 +669,40 @@ const adminService = {
 
   async approveSubscriptionOrder(actorId, orderId) {
     const cleanId = assertValidUuid(orderId, "ID đơn hàng");
-    const order = await prisma.subscription_orders.findUnique({
-      where: { id: cleanId },
-    });
-
-    if (!order) {
-      throw new AppError("Không tìm thấy đơn hàng cần duyệt.", 404);
-    }
-    if (order.status === "paid") {
-      throw new AppError("Đơn hàng này đã được duyệt trước đó.", 400);
-    }
-
-    const cycle = BILLING_CYCLES[order.cycle_id] || BILLING_CYCLES.event;
-    const expiresAt = cycle.durationDays
-      ? new Date(Date.now() + cycle.durationDays * 24 * 60 * 60 * 1000)
-      : null;
 
     const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM subscription_orders WHERE id = ${cleanId}::uuid FOR UPDATE
+      `;
+
+      const order = await tx.subscription_orders.findUnique({
+        where: { id: cleanId },
+      });
+
+      if (!order) {
+        throw new AppError("Không tìm thấy đơn hàng cần duyệt.", 404);
+      }
+      if (order.status === "paid") {
+        throw new AppError("Đơn hàng này đã được duyệt trước đó.", 400);
+      }
+      if (order.status === "rejected" || order.status === "cancelled") {
+        throw new AppError(
+          "Đơn hàng đã bị từ chối hoặc hủy, không thể phê duyệt.",
+          400
+        );
+      }
+
+      const cycle = BILLING_CYCLES[order.cycle_id] || BILLING_CYCLES.event;
+      const now = new Date();
+      const expiresAt = cycle.durationDays
+        ? new Date(now.getTime() + cycle.durationDays * 24 * 60 * 60 * 1000)
+        : null;
+
       const updatedOrder = await tx.subscription_orders.update({
         where: { id: order.id },
         data: {
           status: "paid",
-          paid_at: new Date(),
+          paid_at: now,
         },
       });
 
@@ -702,7 +714,7 @@ const adminService = {
           plan_id: order.plan_id,
           cycle_id: order.cycle_id,
           status: "active",
-          started_at: new Date(),
+          started_at: now,
           expires_at: expiresAt,
         },
         update: {
@@ -710,7 +722,7 @@ const adminService = {
           plan_id: order.plan_id,
           cycle_id: order.cycle_id,
           status: "active",
-          started_at: new Date(),
+          started_at: now,
           expires_at: expiresAt,
         },
       });

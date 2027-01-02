@@ -544,20 +544,16 @@ const budgetService = {
 
     await recordAuditLog({
       actorId: user?.id || null,
-      action: "UPDATE_EXPENSE",
-      entityType: "expense",
-      entityId: expenseId,
+      action: "UPDATE_BUDGET_CATEGORY",
+      entityType: "budget_category",
+      entityId: categoryId,
       oldValue: {
-        title: existing.title,
-        actual_amount: toMoney(existing.actual_amount),
-        paid_amount: toMoney(existing.paid_amount),
-        payment_status: existing.payment_status,
+        name: existing.name,
+        planned_amount: toMoney(existing.planned_amount),
       },
       newValue: {
-        title: updated.title,
-        actual_amount: nextActual,
-        paid_amount: nextPaid,
-        payment_status: paymentStatus,
+        name: updated.name,
+        planned_amount: toMoney(updated.planned_amount),
       },
     });
 

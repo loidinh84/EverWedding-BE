@@ -82,7 +82,7 @@ app.use(
   "/api/docs",
   swaggerUi.serve,
   swaggerUi.setup(swaggerSpec, {
-    customSiteTitle: "EverWedding API Docs v1.0-rc",
+    customSiteTitle: "EverWedding API Docs v1.0",
   })
 );
 
@@ -105,7 +105,7 @@ app.get("/", (req, res) => {
   res.status(200).json({
     status: "success",
     service: "EverWedding Backend API",
-    version: "1.0.0-rc.1",
+    version: "1.0.0",
     environment: process.env.NODE_ENV || "development",
     docs: "/api/docs",
     health: "/api/health",
@@ -133,7 +133,7 @@ app.get("/api/health", async (req, res) => {
           attempts: dbCheck.attempts,
         },
         service: {
-          version: "1.0.0-rc.1",
+          version: "1.0.0",
           environment: process.env.NODE_ENV || "development",
           uptimeSeconds: Math.round(process.uptime()),
           https: isHttps,

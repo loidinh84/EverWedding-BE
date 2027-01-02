@@ -6,17 +6,13 @@ import {
   BUDGET_CATEGORY_TEMPLATES,
   validateTemplatePercentTotal,
 } from "../src/constants/budgetCategoryTemplates.js";
+import { seedDemoDataset } from "./seedDemo.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Luôn nạp đúng EverWedding-BE/.env dù chạy từ thư mục gốc hay thư mục BE
 dotenv.config({ path: path.resolve(__dirname, "../.env") });
 
-/**
- * Seed danh mục ngân sách cưới chuẩn Việt Nam vào bảng `budget_category_templates`.
- * Thiết kế idempotent (upsert theo unique `name`), an toàn khi chạy lặp lại nhiều lần.
- */
 export async function seedBudgetCategoryTemplates(prismaClient) {
   const { isValid, totalPercent } = validateTemplatePercentTotal(
     BUDGET_CATEGORY_TEMPLATES
@@ -57,25 +53,31 @@ export async function seedBudgetCategoryTemplates(prismaClient) {
 }
 
 async function runCliSeed() {
+  const budgetOnly = process.argv.includes("--budget-only");
   const prisma = new PrismaClient();
   try {
-    console.log(
-      "[EW-80] Bắt đầu seed bảng budget_category_templates vào PostgreSQL..."
-    );
-    const seeded = await seedBudgetCategoryTemplates(prisma);
-    const total = seeded.reduce(
-      (sum, row) => sum + Number(row.suggested_percent),
-      0
-    );
+    if (budgetOnly) {
+      console.log(
+        "[EW-80] Bắt đầu seed bảng budget_category_templates vào PostgreSQL..."
+      );
+      const seeded = await seedBudgetCategoryTemplates(prisma);
+      const total = seeded.reduce(
+        (sum, row) => sum + Number(row.suggested_percent),
+        0
+      );
+      console.log(
+        `[EW-80] Seed thành công ${seeded.length} danh mục ngân sách chuẩn (Tổng: ${total.toFixed(2)}%).`
+      );
+      return;
+    }
 
     console.log(
-      `[EW-80] Seed thành công ${seeded.length} danh mục ngân sách chuẩn (Tổng: ${total.toFixed(2)}%):`
+      "[EW-100] Bắt đầu seed dữ liệu chuẩn & bộ dữ liệu mẫu v1.0 vào Neon PostgreSQL..."
     );
-    for (const row of seeded) {
-      console.log(
-        `  - ${row.name}: ${Number(row.suggested_percent).toFixed(2)}% (id=${row.id})`
-      );
-    }
+    const summary = await seedDemoDataset(prisma);
+    console.log(
+      `[EW-100] Seed v1.0 hoàn tất: ${summary.totals.demoUsers} tài khoản, ${summary.totals.demoWeddings} sự kiện cưới, ${summary.totals.demoGuests} khách mời, ${summary.totals.demoTables} bàn tiệc, ${summary.totals.demoVendors} nhà cung cấp, ${summary.totals.demoExpenses} khoản chi, ${summary.totals.demoTasks} công việc, ${summary.totals.demoPhotos} ảnh, ${summary.totals.demoGifts} quà mừng.`
+    );
   } finally {
     await prisma.$disconnect();
   }
@@ -87,7 +89,7 @@ const isDirectExecution =
 
 if (isDirectExecution) {
   runCliSeed().catch((err) => {
-    console.error("[EW-80] Lỗi khi seed budget_category_templates:", err);
+    console.error("[EW-100] Lỗi khi chạy script seed:", err);
     process.exitCode = 1;
   });
 }

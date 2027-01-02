@@ -4,6 +4,7 @@ import { authenticate } from "../middlewares/authMiddleware.js";
 import {
   noStoreHeaders,
   publicGuestRateLimiter,
+  publicGuestReadRateLimiter,
 } from "../middlewares/rateLimitMiddleware.js";
 
 const router = Router();
@@ -12,7 +13,7 @@ router.use(noStoreHeaders);
 
 router.get(
   "/invitation/:token",
-  publicGuestRateLimiter,
+  publicGuestReadRateLimiter,
   guestController.getGuestByToken
 );
 router.patch(

@@ -8,9 +8,9 @@ const swaggerSpec = {
   openapi: "3.0.3",
   info: {
     title: "EverWedding Backend API",
-    version: "1.0.0-rc",
+    version: "1.0.0",
     description:
-      "Tài liệu OpenAPI 3.0 toàn phần cho hệ thống quản lý lễ cưới EverWedding (Release v1.0-rc). Bao phủ đầy đủ các phân hệ: Xác thực JWT & RBAC, Hồ sơ đám cưới & Cổng công khai, Quản lý khách mời & bảo mật PII (Luật BVDLCN 2025), Sơ đồ bàn tiệc, Ngân sách & cảnh báo 85%/100%, Nhà cung cấp & hợp đồng, Checklist theo mốc, Album ảnh Cloudinary có kiểm duyệt, Hộp quà VietQR & gói dịch vụ, Trợ lý AI (Chatbot 2 chế độ, Tool Calling nháp/xác nhận, RAG & JSONL), Nhật ký Audit Logs tập trung và Cổng Admin giám sát (Kill-Switch AI, duyệt đơn, cấu hình hệ thống & Master Data).",
+      "Tài liệu OpenAPI 3.0 toàn phần cho hệ thống quản lý lễ cưới EverWedding (Release v1.0). Bao phủ đầy đủ các phân hệ: Xác thực JWT & RBAC, Hồ sơ đám cưới & Cổng công khai, Quản lý khách mời & bảo mật PII (Luật BVDLCN 2025), Sơ đồ bàn tiệc, Ngân sách & cảnh báo 85%/100%, Nhà cung cấp & hợp đồng, Checklist theo mốc, Album ảnh Cloudinary có kiểm duyệt, Hộp quà VietQR & gói dịch vụ, Trợ lý AI (Chatbot 2 chế độ, Tool Calling nháp/xác nhận, RAG & JSONL), Nhật ký Audit Logs tập trung và Cổng Admin giám sát (Kill-Switch AI, duyệt đơn, cấu hình hệ thống & Master Data).",
   },
   servers: [
     ...(cloudApiUrl

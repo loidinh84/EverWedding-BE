@@ -4,6 +4,7 @@ import { authenticate } from "../middlewares/authMiddleware.js";
 import {
   noStoreHeaders,
   publicGuestRateLimiter,
+  publicGuestReadRateLimiter,
   publicPasswordRateLimiter,
 } from "../middlewares/rateLimitMiddleware.js";
 
@@ -12,13 +13,13 @@ const router = Router();
 router.get(
   "/public/invitation",
   noStoreHeaders,
-  publicGuestRateLimiter,
+  publicGuestReadRateLimiter,
   weddingController.getPublicInvitation
 );
 router.get(
   "/public/contact/:slug",
   noStoreHeaders,
-  publicGuestRateLimiter,
+  publicGuestReadRateLimiter,
   weddingController.getPublicContactForm
 );
 router.post(
@@ -30,7 +31,7 @@ router.post(
 router.get(
   "/public/site/:slug",
   noStoreHeaders,
-  publicGuestRateLimiter,
+  publicGuestReadRateLimiter,
   weddingController.getPublicWeddingSite
 );
 router.post(
@@ -42,7 +43,7 @@ router.post(
 router.get(
   "/public/rsvp/:slug",
   noStoreHeaders,
-  publicGuestRateLimiter,
+  publicGuestReadRateLimiter,
   weddingController.getPublicRsvpForm
 );
 router.post(
