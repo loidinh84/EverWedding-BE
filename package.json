@@ -1,6 +1,6 @@
 {
   "name": "everwedding-be",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0",
   "description": "Backend API for EverWedding - Quan ly du an cong nghe thong tin",
   "type": "module",
   "main": "src/server.js",
@@ -17,7 +17,8 @@
     "db:backup": "node scripts/dbBackup.js",
     "deploy:verify": "node scripts/verifyDeploy.js",
     "seed": "node prisma/seed.js",
-    "seed:budget": "node prisma/seed.js"
+    "seed:budget": "node prisma/seed.js --budget-only",
+    "seed:demo": "node prisma/seedDemo.js"
   },
   "prisma": {
     "seed": "node prisma/seed.js"

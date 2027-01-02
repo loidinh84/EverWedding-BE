@@ -5,6 +5,7 @@ import { uploadImage } from "../middlewares/uploadMiddleware.js";
 import {
   noStoreHeaders,
   publicGuestRateLimiter,
+  publicGuestReadRateLimiter,
 } from "../middlewares/rateLimitMiddleware.js";
 
 const router = Router();
@@ -13,7 +14,7 @@ router.use(noStoreHeaders);
 
 router.get(
   "/public/:slug",
-  publicGuestRateLimiter,
+  publicGuestReadRateLimiter,
   albumController.getPublicAlbums
 );
 router.post(

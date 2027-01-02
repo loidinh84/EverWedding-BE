@@ -292,7 +292,9 @@ const collectRemindersForVendors = (
   const reminders = [];
 
   for (const rawVendor of vendors) {
-    if (rawVendor.status === "cancelled") continue;
+    if (rawVendor.status === "cancelled" || rawVendor.status === "rejected") {
+      continue;
+    }
     const vendor = serializeVendor(rawVendor);
 
     const coveredDates = new Set();
@@ -848,6 +850,7 @@ const vendorService = {
       considering: 0,
       contacted: 0,
       booked: 0,
+      rejected: 0,
       completed: 0,
       cancelled: 0,
     };
@@ -864,7 +867,7 @@ const vendorService = {
       if (v.contract?.status === "signed" || v.contract?.status === "completed") {
         signedContractsCount += 1;
       }
-      if (v.status !== "cancelled") {
+      if (v.status !== "cancelled" && v.status !== "rejected") {
         totalContractValue += v.paymentSummary.contractValue;
         totalPaid += v.paymentSummary.totalPaid;
         totalRemaining += v.paymentSummary.totalRemaining;

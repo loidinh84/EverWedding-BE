@@ -96,9 +96,8 @@ const authService = {
       return { message: "Nếu email tồn tại, hướng dẫn đặt lại mật khẩu đã được gửi!" };
     }
 
-    // Tạo token đặt lại mật khẩu và gửi qua emailService (không bao giờ trả token trực tiếp ra HTTP response)
     const resetToken = generateResetToken({ id: user.id });
-    let delivery = { sent: false, skipped: true };
+    let delivery = { sent: false, skipped: true, reason: "SMTP_NOT_CONFIGURED" };
     try {
       delivery = await sendPasswordResetEmail({
         toEmail: user.email,
@@ -106,6 +105,13 @@ const authService = {
         resetToken,
       });
     } catch (err) {
+      delivery = {
+        sent: false,
+        skipped: true,
+        reason: /timeout/i.test(err.message || "")
+          ? "SMTP_TIMEOUT"
+          : "SMTP_DELIVERY_FAILED",
+      };
       console.error("[authService] Failed to send password reset email:", err.message);
     }
 

@@ -647,13 +647,8 @@ class AIService {
     temperature,
     maxTokens,
     tools = [],
+    maxRetries = 1,
   }) {
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(),
-      aiConfig.defaults.timeoutMs
-    );
-
     const requestBody = {
       model,
       messages,
@@ -664,30 +659,62 @@ class AIService {
         : {}),
     };
 
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify(requestBody),
-        signal: controller.signal,
-      });
+    const totalAttempts = Math.max(1, maxRetries + 1);
+    let lastError = null;
 
-      const data = await response.json().catch(() => ({}));
-      return { response, data };
-    } catch (err) {
-      if (err.name === "AbortError") {
-        throw new AppError(
-          "Kết nối tới dịch vụ AI quá thời gian phản hồi, vui lòng thử lại!",
-          504
-        );
+    for (let attempt = 1; attempt <= totalAttempts; attempt += 1) {
+      const controller = new AbortController();
+      const attemptTimeoutMs =
+        attempt < totalAttempts
+          ? Math.min(aiConfig.defaults.timeoutMs, 3800)
+          : aiConfig.defaults.timeoutMs;
+      const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
+
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify(requestBody),
+          signal: controller.signal,
+        });
+
+        const data = await response.json().catch(() => ({}));
+        const isTransientHttp =
+          response.status === 502 ||
+          response.status === 503 ||
+          response.status === 504;
+
+        if (isTransientHttp && attempt < totalAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+          continue;
+        }
+
+        return { response, data };
+      } catch (err) {
+        lastError = err;
+        if (attempt < totalAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+          continue;
+        }
+        if (err.name === "AbortError") {
+          throw new AppError(
+            "Kết nối tới dịch vụ AI quá thời gian phản hồi, vui lòng thử lại!",
+            504
+          );
+        }
+        throw new AppError(`Lỗi kết nối tới dịch vụ AI: ${err.message}`, 502);
+      } finally {
+        clearTimeout(timer);
       }
-      throw new AppError(`Lỗi kết nối tới dịch vụ AI: ${err.message}`, 502);
-    } finally {
-      clearTimeout(timer);
     }
+
+    throw new AppError(
+      `Lỗi kết nối tới dịch vụ AI: ${lastError?.message || "unknown error"}`,
+      502
+    );
   }
 
   _buildDraftReplyText(proposals = []) {
@@ -929,11 +956,20 @@ class AIService {
       toolCalls,
       fallbackDraft
     );
-    if (pendingActions.length === 0 && fallbackDraft) {
-      pendingActions = [fallbackDraft];
+    let replacedStaleTool = false;
+    if (fallbackDraft) {
+      const matchingActions = pendingActions.filter(
+        (action) => action.toolName === fallbackDraft.toolName
+      );
+      if (matchingActions.length > 0) {
+        pendingActions = matchingActions;
+      } else {
+        replacedStaleTool = pendingActions.length > 0;
+        pendingActions = [fallbackDraft];
+      }
     }
 
-    const rawReply = choiceMsg?.content?.trim() || "";
+    const rawReply = replacedStaleTool ? "" : choiceMsg?.content?.trim() || "";
     const maskedReply = rawReply ? maskPiiForLlm(rawReply).sanitizedText : "";
     const reply =
       maskedReply ||
